@@ -1,54 +1,5 @@
-/*
- * pacman - Pac-Man per la stazione (un gioco di giochi.c, vedi
- * gioco.h), con le regole della macchina Namco del 1980:
- *   - Il labirinto dell'originale, 28x31 caselle da 8 pixel: 240 puntini
- *     (10 punti) e 4 pillole (50), il tunnel ai lati, la casa dei fantasmi
- *     al centro.
- *   - Quattro fantasmi, ognuno con il suo bersaglio: Blinky (rosso) punta
- *     dritto a Pac-Man; Pinky (rosa) 4 caselle davanti a lui; Inky
- *     (azzurro) il punto simmetrico di Blinky rispetto a 2 caselle davanti
- *     a Pac-Man; Clyde (arancio) come Blinky, ma quando e' a meno di 8
- *     caselle torna nel suo angolo. Con Pac-Man rivolto in su, Pinky e
- *     Inky mirano anche altrettante caselle a sinistra (l'errore
- *     dell'originale).
- *   - A ogni incrocio un fantasma va dove la casella successiva e' piu'
- *     vicina al bersaglio (a pari distanza: su, sinistra, giu', destra),
- *     mai all'indietro; nelle quattro caselle sopra la casa e sopra la
- *     partenza di Pac-Man non gira in su.
- *   - Dispersione e inseguimento a tempo (livello 1: 7 s dispersi, 20 a
- *     caccia, 7, 20, 5, 20, 5, poi sempre a caccia; dal 2 e dal 5 le
- *     tabelle dell'originale). Nella dispersione ognuno va verso il suo
- *     angolo. A ogni cambio i fantasmi fuori dalla casa invertono la
- *     marcia.
- *   - Una pillola li fa diventare blu per un tempo che cala coi livelli
- *     (6 s al primo, poi 5, 4, 3, 2, 5, 2, 2, 1... e 0 dal 19, con i lampi
- *     prima della fine): girano a caso, piu' lenti, e mangiarli da' 200,
- *     400, 800, 1600 punti. Gli occhi tornano alla casa e il fantasma
- *     riesce.
- *   - Velocita' per livello (in % della massima): Pac-Man 80, 90, 100;
- *     fantasmi 75, 85, 95; blu e nel tunnel piu' lenti. Pac-Man si ferma
- *     un fotogramma per ogni puntino e tre per ogni pillola. Con pochi
- *     puntini rimasti Blinky accelera ("Cruise Elroy") e insegue anche
- *     nella dispersione.
- *   - Uscita dalla casa: Pinky subito, Inky dopo 30 puntini e Clyde dopo
- *     60 (al livello 1; 0 e 50 al 2; subito dal 3); dopo una vita persa
- *     un contatore comune (7, 17, 32). Se Pac-Man non mangia per 4 s (3
- *     dal livello 5), esce comunque il prossimo.
- *   - Frutta sotto la casa dopo 70 e 170 puntini, per circa 10 s:
- *     ciliegia 100, fragola 300, arancia 500, mela 700, melone 1000,
- *     galaxian 2000, campana 3000, chiave 5000, secondo il livello.
- *   - 3 vite, una in piu' a 10000 punti.
- * Semplificazioni: i fantasmi decidono al centro della casella invece
- * che una casella prima, Pac-Man non "taglia" le curve, i tempi della
- * casa e degli occhi sono approssimati. Niente suono (la scheda non ha
- * l'audio).
- *
- * Tasti: frecce (la direzione resta prenotata finche' si puo' girare), P
- * pausa. Il labirinto e' disegnato a scala 2 al centro dello schermo,
- * con il bordo in alto e in basso tagliato a meta' (31 caselle x 16 =
- * 496 pixel su 480). Il record resta in
- * ~/.local/share/giochi/pacman.record.
- */
+/* Pac-Man (Namco, 1980): 28x31 maze, four ghosts with their own targets. */
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,12 +10,12 @@
 #include "grafica.h"
 #include "record.h"
 
-#define ML 28                   /* caselle */
+#define ML 28
 #define MA 31
-#define CX 176                  /* zona centrale a schermo */
+#define CX 176
 #define CL_PX 448
-#define SY (-8)                 /* la riga 0 e' per meta' fuori dallo schermo */
-#define SX(x) (CX + 2 * (x))    /* pixel dell'originale -> schermo */
+#define SY (-8)
+#define SX(x) (CX + 2 * (x))
 #define SYP(y) (2 * (y) + SY)
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -105,7 +56,7 @@ static const char *const LABIRINTO[MA] = {
 };
 #define PUNTINI 244
 
-enum { SU, SINISTRA, GIU, DESTRA };     /* l'ordine dei pareggi */
+enum { SU, SINISTRA, GIU, DESTRA };
 static const int DX[4] = { 0, -1, 0, 1 }, DY[4] = { -1, 0, 1, 0 };
 #define OPPOSTO(d) ((d) ^ 2)
 
@@ -114,15 +65,15 @@ enum { CASA, ESCE, FUORI, OCCHI, ENTRA };
 enum { TITOLO, PRONTI, GIOCO, MANGIATO, MORTE, LIVELLO_FATTO, FINE };
 
 typedef struct {
-    int x, y;                   /* centro, in pixel dell'originale */
+    int x, y;
     int dir;
-    int acc;                    /* frazioni di pixel (velocita') */
+    int acc;
 } mobile_t;
 
 typedef struct {
     mobile_t m;
     int stato, blu, casa_x;
-    int puntini;                /* contatore personale per uscire */
+    int puntini;
     int inverti;
 } fantasma_t;
 
@@ -133,7 +84,7 @@ typedef struct {
 } dati_t;
 
 static char lab[MA][ML];
-static uint8_t muri[SCHERMO_A][CL_PX];  /* maschera dei muri a schermo */
+static uint8_t muri[SCHERMO_A][CL_PX];
 static int muri_pronti;
 
 static int stato, timer, pausa;
@@ -158,8 +109,6 @@ static unsigned int caso(void)
     return seme;
 }
 
-/* --- tabelle per livello ------------------------------------------- */
-
 static void dati_livello(int lv)
 {
     static const int blu[18] = { 6, 5, 4, 3, 2, 5, 2, 2, 1, 5, 2, 1, 1, 3, 1, 1, 0, 1 };
@@ -183,8 +132,6 @@ static void dati_livello(int lv)
     }
 }
 
-/* durata delle fasi in passi (pari: dispersione, dispari: caccia); -1 per
- * sempre */
 static int durata_modo(int i)
 {
     static const int l1[8] = { 7, 20, 7, 20, 5, 20, 5, -1 };
@@ -193,17 +140,15 @@ static int durata_modo(int i)
     const int *t = livello == 1 ? l1 : livello <= 4 ? l2 : l5;
     if (i >= 7)
         return -1;
-    return t[i] ? t[i] * 60 : 1;        /* 0 = un sessantesimo di secondo */
+    return t[i] ? t[i] * 60 : 1;
 }
-
-/* --- il labirinto ---------------------------------------------------- */
 
 static char casella(int tx, int ty)
 {
     if (ty < 0 || ty >= MA)
         return '#';
     if (tx < 0 || tx >= ML)
-        return ty == 14 ? ' ' : '#';    /* il tunnel continua oltre il bordo */
+        return ty == 14 ? ' ' : '#';
     return lab[ty][tx];
 }
 
@@ -220,7 +165,6 @@ static int muro_orig(int tx, int ty)
     return LABIRINTO[ty][tx] == '#';
 }
 
-/* un segmento di pixel dell'originale nella maschera dei muri (scala 2) */
 static void segna(int x0, int y0, int x1, int y1)
 {
     for (int y = y0; y < y1; y++)
@@ -232,9 +176,6 @@ static void segna(int x0, int y0, int x1, int y1)
             }
 }
 
-/* I muri come nell'originale: una linea sottile dentro le caselle di
- * muro, a 3 pixel dal bordo che da' sul corridoio; agli angoli interni un
- * raccordo. */
 static void prepara_muri(void)
 {
     if (muri_pronti)
@@ -272,8 +213,6 @@ static void prepara_muri(void)
                 }
         }
 }
-
-/* --- inizio partita, livelli, vite ----------------------------------- */
 
 static void posizioni(void)
 {
@@ -330,8 +269,6 @@ static void aggiungi_punti(int n)
         record = punti;
 }
 
-/* --- i fantasmi ------------------------------------------------------- */
-
 static int elroy(void)
 {
     if (elroy_sospeso || !d.elroy1)
@@ -387,7 +324,6 @@ static int puo_andare(const fantasma_t *f, int d0, int tx, int ty)
 {
     if (d0 == OPPOSTO(f->m.dir) || !libera(tx + DX[d0], ty + DY[d0]))
         return 0;
-    /* niente svolte in su sopra la casa e sopra la partenza di Pac-Man */
     if (d0 == SU && f->stato == FUORI && !f->blu && (ty == 11 || ty == 23) && (tx == 12 || tx == 15))
         return 0;
     return 1;
@@ -437,14 +373,14 @@ static void muovi_fantasma(int i, int n)
     mobile_t *m = &f->m;
     while (n-- > 0) {
         switch (f->stato) {
-        case CASA:                      /* su e giu' in casa */
+        case CASA:
             if (m->y <= 112)
                 m->dir = GIU;
             else if (m->y >= 120)
                 m->dir = SU;
             m->y += DY[m->dir];
             break;
-        case ESCE:                      /* al centro, poi su fino alla porta */
+        case ESCE:
             if (m->x != 112) {
                 m->x += verso(m->x, 112);
             } else if (m->y > 92) {
@@ -455,7 +391,7 @@ static void muovi_fantasma(int i, int n)
                 m->dir = SINISTRA;
             }
             break;
-        case ENTRA:                     /* gli occhi rientrano e il fantasma rinasce */
+        case ENTRA:
             if (m->y < 116 && m->x != 112) {
                 m->x += verso(m->x, 112);
             } else if (m->y < 116) {
@@ -468,7 +404,7 @@ static void muovi_fantasma(int i, int n)
                 f->blu = 0;
             }
             break;
-        default: {                      /* FUORI, OCCHI */
+        default: {
             if (f->inverti) {
                 m->dir = OPPOSTO(m->dir);
                 f->inverti = 0;
@@ -506,7 +442,6 @@ static int velocita_fantasma(int i)
     return d.fan;
 }
 
-/* il fantasma che aspetta di uscire per primo: Pinky, Inky, Clyde */
 static int preferito(void)
 {
     for (int i = PINKY; i <= CLYDE; i++)
@@ -545,10 +480,6 @@ static void inverti_tutti(void)
             fan[i].inverti = 1;
 }
 
-/* --- Pac-Man ---------------------------------------------------------- */
-
-/* ciliegia, fragola, arancia (3-4), mela (5-6), melone (7-8), galaxian
- * (9-10), campana (11-12), chiave (dal 13) */
 static int frutto_del_livello(int lv)
 {
     return lv <= 1 ? 0 : lv == 2 ? 1 : lv <= 12 ? (lv + 1) / 2 : 7;
@@ -556,7 +487,7 @@ static int frutto_del_livello(int lv)
 
 static int passi_da(mobile_t *m, int percento)
 {
-    m->acc += percento * 125;           /* 100% = 1,25 pixel per passo */
+    m->acc += percento * 125;
     int n = m->acc / 10000;
     m->acc %= 10000;
     return n;
@@ -627,8 +558,6 @@ static void muovi_pac(int n)
             return;
     }
 }
-
-/* --- un passo di gioco ------------------------------------------------ */
 
 static void collisioni(void)
 {
@@ -764,11 +693,6 @@ static void passo(const tasti_t *t)
     }
 }
 
-/* --- disegno ---------------------------------------------------------- */
-
-/* tutto cio' che si muove si ritaglia sulla zona centrale (nel tunnel
- * non deve uscire sui lati); i lati allargano il ritaglio per le loro
- * icone */
 static int ritaglio_x0 = CX, ritaglio_x1 = CX + CL_PX;
 
 static void blocco(tela_t *t, int x, int y, int w, int h, uint16_t c)
@@ -787,8 +711,6 @@ static void cerchio(tela_t *t, int cx, int cy, int r, uint16_t c)
     }
 }
 
-/* Pac-Man: un cerchio con la bocca aperta di "apertura" radianti (meta'
- * angolo) verso dir */
 static void disegna_pac(tela_t *t, int sx, int sy, int dir, double apertura, int r)
 {
     const uint16_t giallo = rgb(255, 255, 0);
@@ -821,7 +743,7 @@ static const unsigned char tinte_fantasmi[4][3] = {
 
 static void disegna_fantasma(tela_t *t, int sx, int sy, int i, int dir, int blu, int lampo, int solo_occhi)
 {
-    int x0 = sx - 14, y0 = sy - 14;     /* 14x14 a scala 2, centrato */
+    int x0 = sx - 14, y0 = sy - 14;
     uint16_t corpo = blu ? (lampo ? rgb(222, 222, 255) : rgb(33, 33, 255))
                          : rgb(tinte_fantasmi[i][0], tinte_fantasmi[i][1], tinte_fantasmi[i][2]);
     if (!solo_occhi) {
@@ -831,7 +753,7 @@ static void disegna_fantasma(tela_t *t, int sx, int sy, int i, int dir, int blu,
                 if (c[y][x] == '#')
                     blocco(t, x0 + 2 * x, y0 + 2 * y, 2, 2, corpo);
     }
-    if (blu && !solo_occhi) {                   /* la faccia spaventata */
+    if (blu && !solo_occhi) {
         uint16_t f = lampo ? rgb(255, 0, 0) : rgb(255, 184, 174);
         blocco(t, x0 + 8, y0 + 10, 4, 4, f);
         blocco(t, x0 + 16, y0 + 10, 4, 4, f);
@@ -850,7 +772,6 @@ static void disegna_fantasma(tela_t *t, int sx, int sy, int i, int dir, int blu,
     }
 }
 
-/* la frutta, 12x12 a scala 2 con una lettera per colore */
 static const char *const FRUTTA[8][12] = {
     { "........mm..", "......mm.m..", ".....m...m..", "....m....m..", ".rrm....m...", "rrrrr.rrr...",
       "rwrrrrrrrr..", "rrwrrrwrrr..", "rrrrr.rrwrr.", ".rrr..rrrrr.", ".......rrr..", "............" },
@@ -909,7 +830,6 @@ static void disegna_labirinto(tela_t *t)
         for (int x = 0; x < CL_PX; x++)
             r[x] = m[x] ? muro : 0;
     }
-    /* la porta della casa */
     tela_rett(t, SX(104), SYP(101), 32, 4, rgb(255, 184, 255));
     const uint16_t puntino = rgb(255, 184, 151);
     int pillole = stato != GIOCO || tic / 10 % 2 == 0;
@@ -1037,8 +957,6 @@ static void disegna_lati(tela_t *t)
     ritaglio_x0 = CX;
     ritaglio_x1 = CX + CL_PX;
 }
-
-/* --- il gioco per giochi.c ------------------------------------------- */
 
 static void entra(void)
 {

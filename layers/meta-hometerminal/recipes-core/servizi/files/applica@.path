@@ -1,5 +1,4 @@
-# Guarda /etc/servizi/%i.conf: quando l'applicazione lo salva
-# (scritto accanto e rinominato), parte applica@%i.service.
+# Runs applica when a window saves /etc/servizi/%i.conf.
 [Unit]
 Description=HomeTerminal: guarda la configurazione %i
 

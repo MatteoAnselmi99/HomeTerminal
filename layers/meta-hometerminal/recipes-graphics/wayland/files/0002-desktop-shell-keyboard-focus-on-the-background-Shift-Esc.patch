@@ -31,11 +31,10 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
  	struct weston_seat *seat;
  	struct wl_listener seat_destroy_listener;
  	struct weston_surface *focused_surface;
-@@ -258,6 +259,9 @@
+@@ -258,6 +259,8 @@
  	struct wl_listener update_input_panel_listener;
  	struct wl_listener session_listener;
  
-+	/* HomeTerminal: la tastiera allo sfondo quando nessuno la tiene */
 +	struct wl_event_source *background_focus_idle;
 +
  	struct weston_layer fullscreen_layer;
@@ -43,20 +42,10 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
  	struct weston_layer background_layer;
 --- a/desktop-shell/shell.c
 +++ b/desktop-shell/shell.c
-@@ -1800,14 +1800,104 @@
+@@ -1800,14 +1800,90 @@
  	desktop_shell_destroy_seat(shseat);
  }
  
-+/*
-+ * HomeTerminal: la scrivania si usa solo con la tastiera. Quando nessuna
-+ * finestra ha la tastiera (all'avvio, chiusa l'ultima finestra, una
-+ * tastiera collegata dopo) la riceve lo sfondo, cosi' frecce e
-+ * Ctrl+Invio arrivano alle icone di weston-desktop-shell (patch 0001).
-+ * Se la tastiera si era persa con una finestra ancora aperta (tolta e
-+ * rimessa), torna a quella. Si guarda a ciclo fermo: chi toglie il
-+ * focus spesso lo da' subito a un'altra finestra
-+ * (focus_state_surface_destroy, activate).
-+ */
 +static void
 +background_focus_idle(void *data)
 +{
@@ -82,10 +71,6 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
 +			weston_seat_get_keyboard(shseat->seat);
 +		struct shell_surface *shsurf = NULL;
 +
-+		/* anche con un grab attivo: la finestra chiusa con Maiusc+Esc
-+		 * sparisce mentre il grab della scorciatoia aspetta ancora il
-+		 * rilascio di Esc; il selettore (Super+Tab) toglie il focus e
-+		 * alla fine attiva da se' la finestra scelta */
 +		if (!keyboard || keyboard->focus)
 +			continue;
 +
@@ -148,7 +133,7 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
  
  	if (pointer &&
  	    wl_list_empty(&seat->pointer_focus_listener.link)) {
-@@ -1831,12 +1921,14 @@
+@@ -1831,12 +1907,14 @@
  		return NULL;
  	}
  
@@ -163,7 +148,7 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
  	wl_list_init(&shseat->keyboard_focus_listener.link);
  
  	shseat->pointer_focus_listener.notify = handle_pointer_focus;
-@@ -2658,6 +2750,7 @@
+@@ -2658,6 +2736,7 @@
  	weston_view_move_to_layer(sh_output->background_view,
  				  &shell->background_layer.view_list);
  	weston_output_set_ready(sh_output->output);
@@ -171,16 +156,10 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
  }
  
  static void
-@@ -4302,6 +4395,27 @@
+@@ -4302,6 +4381,21 @@
  	output->set_backlight(output, output->backlight_current);
  }
  
-+/*
-+ * HomeTerminal: Maiusc+Esc chiude la finestra che ha la tastiera, come la X
-+ * della barra: il programma riceve la richiesta e puo' chiedere di
-+ * salvare. Esc da solo resta ai programmi (nei terminali serve a nvim,
-+ * ranger, htop; le finestre Qt si chiudono da se' con Esc).
-+ */
 +static void
 +close_binding(struct weston_keyboard *keyboard,
 +	      const struct timespec *time, uint32_t key, void *data)
@@ -199,7 +178,7 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
  static void
  force_kill_binding(struct weston_keyboard *keyboard,
  		   const struct timespec *time, uint32_t key, void *data)
-@@ -4663,6 +4777,9 @@
+@@ -4663,6 +4757,9 @@
  	if (shell->fade.startup_timer)
  		wl_event_source_remove(shell->fade.startup_timer);
  
@@ -209,7 +188,7 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
  	wl_list_for_each_safe(shell_output, tmp, &shell->output_list, link)
  		shell_output_destroy(shell_output);
  
-@@ -4760,6 +4877,8 @@
+@@ -4760,6 +4857,8 @@
  					  ec);
  	weston_compositor_add_key_binding(ec, KEY_K, mod,
  				          force_kill_binding, shell);
@@ -218,13 +197,11 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
  
  	weston_install_debug_key_binding(ec, mod);
  }
-@@ -4791,6 +4910,10 @@
+@@ -4791,6 +4890,8 @@
  						   WESTON_ACTIVATE_FLAG_NONE);
  		}
  	}
 +
-+	/* tornati sulla console: se la finestra di prima non c'e' piu',
-+	 * la tastiera va allo sfondo */
 +	schedule_background_focus(shell);
  }
  

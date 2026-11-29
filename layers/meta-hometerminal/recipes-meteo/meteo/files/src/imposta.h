@@ -1,15 +1,5 @@
-/*
- * meteo-imposta - le impostazioni della dashboard meteo, in una
- * finestra della scrivania (modalita' PC): la citta' (cercata per nome),
- * i dati da mettere sulla schermata (caselle), il tema; accanto
- * l'anteprima della dashboard, disegnata con lo stesso codice del
- * meteo. Salva ~/.config/meteo.conf, che il meteo legge quando
- * parte.
- *
- * Qui la logica e il disegno, senza finestra ne' rete: la finestra
- * Wayland e la rete sono in imposta-main.cpp, la prova sul PC (rete
- * finta, schermo in memoria) in imposta-pc.cpp.
- */
+/* meteo-imposta: logic and drawing of the settings window. */
+
 #ifndef IMPOSTA_H
 #define IMPOSTA_H
 
@@ -25,7 +15,6 @@
 #include "conf.h"
 #include "meteo.h"
 
-/* i tasti speciali per tasto(); i caratteri arrivano come testo */
 enum {
     TASTO_NESSUNO,
     TASTO_SU,
@@ -34,18 +23,17 @@ enum {
     TASTO_DESTRA,
     TASTO_INVIO,
     TASTO_ESC,
-    TASTO_CANCELLA,         /* Backspace */
+    TASTO_CANCELLA,
     TASTO_TAB,
-    TASTO_TAB_INDIETRO,     /* Maiusc+Tab */
+    TASTO_TAB_INDIETRO,
     TASTO_SPAZIO,
-    TASTO_SALVA,            /* Ctrl+S */
+    TASTO_SALVA,
 };
 
-/* cio' che si sceglie con Tab, in quest'ordine */
 enum {
-    E_CAMPO,                /* la casella del nome da cercare */
+    E_CAMPO,
     E_CERCA,
-    E_DATO,                 /* E_DATO + DATO_*: le caselle dei dati */
+    E_DATO,
     E_TEMA_PREC = E_DATO + N_DATI,
     E_TEMA_SUCC,
     E_SALVA,
@@ -55,21 +43,15 @@ enum {
 
 class Imposta {
 public:
-    /* file: dove salvare (conf_utente(); sul PC uno di prova) */
     explicit Imposta(const char *file);
 
-    /* l'anteprima dalla cache del meteo, o se non c'e' (o e' di un
-     * altro luogo) la chiede a scarica */
     void inizia();
 
     void disegna(QPainter &p, int w, int h);
     void tasto(int tasto, const QString &testo);
 
-    /* verso la finestra */
     std::function<void()> ridisegna;
     std::function<void()> chiudi;
-    /* verso la rete: cerca un luogo per nome; scarica le previsioni di
-     * un punto (per l'anteprima). Le risposte tornano qui sotto. */
     std::function<void(const QString &nome)> cerca;
     std::function<void(double lat, double lon)> scarica;
     void luoghi(const QByteArray &json);
@@ -79,11 +61,8 @@ public:
 
     bool salva();
     bool modificata() const;
-    /* per la prova sul PC */
     const conf_t &configurazione() const { return conf_; }
     const QString &stato() const { return stato_; }
-    /* il fuoco su un elemento (come con Tab) e Spazio; sulla casella
-     * del nome solo il fuoco */
     void premi(int e);
 
 private:
@@ -117,11 +96,11 @@ private:
     QVector<Luogo> elenco_;
     bool tendina_ = false;
     int scelto_ = 0;
-    bool avviso_ = false;               /* "non salvate": Esc di nuovo esce */
+    bool avviso_ = false;
 
     meteo_t dati_ = {};
     int stato_dati_ = DATI_NESSUNO;
-    QByteArray prev_, aria_;            /* le previsioni scaricate qui */
+    QByteArray prev_, aria_;
 
     QString stato_;
     QRgb colore_stato_;

@@ -1,29 +1,12 @@
 #!/bin/sh
-# applica - mette in pratica una configurazione dei servizi della stazione:
-#
-#   applica fileserver | monitor | pihole | firewall
-#
-# Le applicazioni della scrivania (file-server, monitor,
-# custom-pihole, firewall) scrivono /etc/servizi/<nome>.conf
-# (cartella del gruppo servizi); applica@<nome>.path se ne accorge
-# e lancia applica@<nome>.service, cioe' questo script, come root.
-# Gira anche all'avvio, per rimettere tutto come dicono i file.
-#
-# I valori dei file vengono da un utente: qui si controllano tutti
-# (numeri, indirizzi, nomi) prima di metterli in smb.conf, nelle regole
-# di nftables o nella configurazione di Pi-hole.
-#
-# L'esito va in /run/servizi/<nome>.stato, che le applicazioni
-# guardano con inotify:
-#   esito=ok | lavoro | errore
-#   messaggio=...
-#
-# Prova sul PC, senza toccare niente del sistema:
-#   HOMETERMINAL_RADICE=/tmp/r applica firewall
-# legge e scrive sotto /tmp/r e stampa i comandi che darebbe ("PROVA:").
+# applica fileserver|monitor|pihole|firewall: applies /etc/servizi/<name>.conf
+# as root (Samba, monitord, Pi-hole, nftables, networkd), checking every value
+# first. Result in /run/servizi/<name>.stato, watched by the windows.
 
 set -u
 NOME=${1:-}
+# PC test: HOMETERMINAL_RADICE=/tmp/r applica firewall works under /tmp/r
+# and prints the commands instead of running them.
 R=${HOMETERMINAL_RADICE:-}
 DIR=$R/etc/servizi
 CONF=$DIR/$NOME.conf
@@ -34,9 +17,6 @@ CONDIVISA=/srv/condivisa
 LAN_NETWORK=$R/etc/systemd/network/10-lan.network
 WIFI_NETWORK=$R/etc/systemd/network/20-wifi.network
 
-# --- pezzi comuni --------------------------------------------------------
-
-# un comando che cambia il sistema; sul PC solo stampato
 esegui() {
     if [ -n "$R" ]; then
         echo "PROVA: $*"
@@ -45,14 +25,12 @@ esegui() {
     "$@"
 }
 
-# leggi <chiave> [<predefinito>]: l'ultimo "chiave = valore" della copia
 leggi() {
     v=$(sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$COPIA" | tail -n 1 |
         sed 's/[[:space:]]*$//')
     if [ -n "$v" ]; then printf '%s' "$v"; else printf '%s' "${2:-}"; fi
 }
 
-# leggi_da <file> <chiave> [<predefinito>]: lo stesso da un altro file
 leggi_da() {
     v=$(sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" "$1" 2>/dev/null | tail -n 1 |
         sed 's/[[:space:]]*$//')
@@ -76,13 +54,11 @@ errore() {
     exit 1
 }
 
-# numero <valore> <min> <max>: intero decimale nell'intervallo
 numero() {
     case "$1" in ''|*[!0-9]*) return 1 ;; esac
     [ ${#1} -le 6 ] && [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]
 }
 
-# ipv4 <valore>: quattro numeri da 0 a 255
 ipv4() {
     vecchio_ifs=$IFS
     IFS=.
@@ -92,8 +68,6 @@ ipv4() {
     for n in "$@"; do numero "$n" 0 255 || return 1; done
 }
 
-# cambia <file> <nuovo>: mette il nuovo al posto del file se e' diverso;
-# vero se e' cambiato
 cambia() {
     if [ -f "$1" ] && cmp -s "$1" "$2"; then
         rm -f "$2"
@@ -105,7 +79,6 @@ cambia() {
     return 0
 }
 
-# servizio <unit> acceso|spento [riavvia]
 servizio() {
     if [ "$2" = acceso ]; then
         esegui systemctl enable --quiet "$1" || return 1
@@ -120,8 +93,6 @@ servizio() {
     fi
 }
 
-# l'indirizzo e la rete di casa, dalla configurazione di eth0 (e non da
-# "ip addr": all'avvio il firewall parte prima della rete)
 indirizzo_lan() {
     a=$(sed -n 's/^[[:space:]]*Address[[:space:]]*=[[:space:]]*//p' "$LAN_NETWORK" | head -n 1)
     IP=${a%/*}
@@ -129,7 +100,6 @@ indirizzo_lan() {
     ROUTER=$(sed -n 's/^[[:space:]]*Gateway[[:space:]]*=[[:space:]]*//p' "$LAN_NETWORK" | head -n 1)
     ipv4 "$IP" && numero "$PREFISSO" 8 30 && ipv4 "$ROUTER" ||
         errore "non riesco a leggere indirizzo e gateway di eth0 da $LAN_NETWORK"
-    # la rete: l'indirizzo con i bit dell'host azzerati
     vecchio_ifs=$IFS
     IFS=.
     set -- $IP
@@ -139,8 +109,6 @@ indirizzo_lan() {
     n=$(( n & m ))
     RETE="$(( (n >> 24) & 255 )).$(( (n >> 16) & 255 )).$(( (n >> 8) & 255 )).$(( n & 255 ))/$PREFISSO"
 }
-
-# --- file server: Samba, una cartella senza password ------------------
 
 applica_fileserver() {
     nome=$(leggi nome condivisa)
@@ -158,23 +126,16 @@ applica_fileserver() {
 
     t=$(mktemp)
     cat > "$t" <<EOF
-# Scritto da /usr/libexec/servizi/applica, da
-# /etc/servizi/fileserver.conf (applicazione File server della
-# scrivania): le modifiche fatte qui a mano si perdono al prossimo
-# salvataggio.
 [global]
    workgroup = WORKGROUP
    server string = HomeTerminal (BeagleBone)
    server role = standalone server
-   # senza password: chiunque e' "ospite", e l'ospite scrive come $UTENTE
    security = user
    map to guest = Bad User
    guest account = nobody
-   # SMB2 e SMB3 (niente SMB1, ne' NetBIOS: si entra con l'indirizzo)
    server min protocol = SMB2
    disable netbios = yes
    smb ports = 445
-   # niente stampanti
    load printers = no
    printing = bsd
    printcap name = /dev/null
@@ -207,15 +168,12 @@ EOF
     fi
 }
 
-# --- monitor di rete: monitord --------------------------------
-
 applica_monitor() {
     ifc=$(leggi interfaccia eth0)
     case "$ifc" in eth0 | wlan0) ;; *) errore "interfaccia non valida: $ifc" ;; esac
     min=$(leggi intervallo 5)
     numero "$min" 1 1440 || errore "intervallo non valido: $min minuti"
     if si "$(leggi acceso no)"; then
-        # il demone legge da se' monitor.conf: si riavvia per rileggerlo
         servizio monitord.service acceso 1 ||
             errore "monitord non parte: journalctl -u monitord"
         stato ok "Acceso: $ifc, una scansione ogni $min minuti"
@@ -225,9 +183,6 @@ applica_monitor() {
     fi
 }
 
-# --- Pi-hole -----------------------------------------------------------
-
-# un valore della configurazione di FTL (/etc/pihole/pihole.toml)
 ftl_config() {
     esegui /usr/bin/pihole-FTL --config "$1" "$2" > /dev/null
 }
@@ -252,17 +207,11 @@ applica_pihole() {
 
     stato lavoro "Configuro Pi-hole..."
     ftl_config dns.upstreams "[$json]" || errore "pihole-FTL --config non funziona"
-    # BIND: solo sugli indirizzi di eth0 (e su 127.0.0.1): 127.0.0.53 e'
-    # di systemd-resolved, che resta il DNS della scheda stessa
     ftl_config dns.listeningMode BIND
     ftl_config dns.interface eth0
-    # niente NTP di FTL (server sulla porta 123 e orologio): l'ora la
-    # tiene systemd-timesyncd, e due che la regolano si pestano i piedi
     ftl_config ntp.ipv4.active false
     ftl_config ntp.ipv6.active false
     ftl_config ntp.sync.active false
-    # la password del pannello web, solo se e' cambiata (FTL la tiene
-    # come hash; qui resta l'impronta dell'ultima messa)
     impronta=$(printf '%s' "$pw" | sha256sum | cut -d ' ' -f 1)
     mkdir -p "$GENERATI"
     if [ "$(cat "$GENERATI/pihole.password" 2>/dev/null)" != "$impronta" ]; then
@@ -275,8 +224,6 @@ applica_pihole() {
     servizio pihole-FTL.service acceso ||
         errore "pihole-FTL non parte: journalctl -u pihole-FTL"
 
-    # la prima volta le liste dei domini da bloccare (servono internet e
-    # un paio di minuti); poi le aggiorna una volta la settimana il cron
     if [ ! -s "$R/etc/pihole/gravity.db" ]; then
         stato lavoro "Scarico le liste dei domini da bloccare..."
         if ! esegui /usr/bin/pihole -g > /dev/null 2>&1; then
@@ -291,16 +238,12 @@ applica_pihole() {
     avvisa_firewall
 }
 
-# il DHCP del firewall da' come DNS Pi-hole o il router: se Pi-hole
-# cambia, il firewall va riapplicato
 avvisa_firewall() {
     if si "$(leggi_da "$DIR/firewall.conf" acceso no)" &&
        si "$(leggi_da "$DIR/firewall.conf" dhcp no)"; then
         esegui systemctl start --no-block applica@firewall.service
     fi
 }
-
-# --- firewall ------------------------------------------------------------
 
 applica_firewall() {
     tabella=$GENERATI/firewall.nft
@@ -367,9 +310,6 @@ applica_firewall() {
     {
         cat <<EOF
 #!/usr/sbin/nft -f
-# Scritto da /usr/libexec/servizi/applica, da
-# /etc/servizi/firewall.conf (applicazione Firewall della
-# scrivania). Una tabella sola, sostituita tutta insieme.
 table inet hometerminal
 delete table inet hometerminal
 
@@ -377,7 +317,6 @@ table inet hometerminal {
 EOF
         if [ -n "$bloccati" ]; then
             cat <<EOF
-    # dispositivi senza internet
     set bloccati {
         type ether_addr
         elements = { $bloccati }
@@ -386,15 +325,12 @@ EOF
 EOF
         fi
         cat <<EOF
-    # la scheda stessa: solo i servizi scelti
     chain ingresso {
         type filter hook input priority filter; policy drop;
         iif lo accept
         ct state established,related accept
         ct state invalid drop
-        # IPv6 non funziona senza ICMPv6 (vicini, router)
         meta l4proto ipv6-icmp accept
-        # risposte DHCP per il WiFi della scheda
         udp dport 68 accept$ingresso
 EOF
         [ $dhcp = 1 ] && echo '        udp dport 67 iifname "eth0" accept comment "server DHCP"'
@@ -406,8 +342,6 @@ EOF
         if [ $gw = 1 ]; then
             cat <<EOF
 
-    # la rete di casa verso internet: i dispositivi usano la scheda come
-    # gateway (DHCP), lei li fa uscire dal router
     chain inoltro {
         type filter hook forward priority filter; policy drop;
         ct state established,related accept
@@ -423,8 +357,6 @@ EOF
         counter
     }
 
-    # verso il router con l'indirizzo della scheda: le risposte tornano
-    # qui e il firewall vede i due versi
     chain uscita_nat {
         type nat hook postrouting priority srcnat;
         oifname "eth0" ip saddr $RETE ip saddr != $IP ip daddr != $RETE masquerade
@@ -442,8 +374,6 @@ EOF
     esegui nft -f "$tabella" || errore "nft non ha caricato le regole"
 
     if [ $gw = 1 ]; then
-        # niente "redirect" ICMP: direbbero ai dispositivi di andare dritti
-        # al router, saltando il firewall
         esegui sysctl -q -w net.ipv4.conf.all.send_redirects=0
         esegui sysctl -q -w net.ipv4.conf.eth0.send_redirects=0
         esegui sysctl -q -w net.ipv4.ip_forward=1
@@ -451,24 +381,18 @@ EOF
         esegui sysctl -q -w net.ipv4.ip_forward=0
     fi
 
-    # systemd-networkd: con il gateway l'inoltro su eth0 (networkd 259
-    # gestisce l'inoltro per interfaccia e potrebbe rimetterlo a zero), con
-    # il DHCP anche il server
     rete_cambiata=0
     if [ $gw = 1 ]; then
         if si "$(leggi_da "$DIR/pihole.conf" acceso no)"; then dns=$IP; else dns=$ROUTER; fi
         t=$(mktemp)
         {
             cat <<EOF
-# Scritto da /usr/libexec/servizi/applica (firewall.conf): la
-# scheda fa da gateway per la rete di casa.
 [Network]
 IPv4Forwarding=yes
 EOF
             [ $dhcp = 1 ] && cat <<EOF
 DHCPServer=yes
 
-# gli indirizzi alla rete di casa, con la scheda come gateway
 [DHCPServer]
 PoolOffset=$da
 PoolSize=$((a - da + 1))
@@ -484,11 +408,8 @@ EOF
         rete_cambiata=1
     fi
     if [ $dhcp = 1 ]; then
-        # il WiFi della scheda, sulla stessa rete, prenderebbe dal DHCP
-        # della scheda stessa un gateway che e' lei
         t=$(mktemp)
         cat > "$t" <<EOF
-# Scritto da /usr/libexec/servizi/applica (firewall.conf).
 [DHCPv4]
 UseGateway=no
 EOF
@@ -505,8 +426,6 @@ EOF
     stato ok "$msg"
 }
 
-# --- inizio --------------------------------------------------------------
-
 case "$NOME" in
     fileserver | monitor | pihole | firewall) ;;
     *) echo "uso: applica fileserver|monitor|pihole|firewall" >&2; exit 2 ;;
@@ -515,8 +434,6 @@ esac
 
 COPIA=$(mktemp)
 trap 'rm -f "$COPIA"' EXIT
-# se il file cambia mentre si applica (l'applicazione ha salvato di
-# nuovo), si ricomincia: il .path non riparte finche' il servizio gira
 giri=0
 while :; do
     cp "$CONF" "$COPIA"

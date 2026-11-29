@@ -1,5 +1,3 @@
-# weston-init non entra nell'immagine (e' una raccomandazione di weston, e
-# l'immagine ha NO_RECOMMENDATIONS; Weston lo avvia pc-grafica), ma
-# bitbake lo costruisce lo stesso: senza Xwayland in weston (bbappend
-# accanto), anche lui non deve chiederlo.
+# weston-init is not in the image (pc-grafica starts Weston), but it is
+# still built: without Xwayland in weston, it must not ask for it either.
 PACKAGECONFIG:remove = "xwayland"

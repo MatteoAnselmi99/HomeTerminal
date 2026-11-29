@@ -1,3 +1,5 @@
+# Pi-hole FTL 6.8 from source (git + tag + SRCREV, never GitHub archives).
+# Web panel over http only: the layers have no mbedTLS 4.
 SUMMARY = "Pi-hole FTL: il motore di Pi-hole (DNS, statistiche, pannello web, API)"
 DESCRIPTION = "pihole-FTL e' dnsmasq (DNS e DHCP) con il blocco dei domini \
 di Pi-hole, il database delle richieste, il server web del pannello e \
@@ -7,7 +9,6 @@ HOMEPAGE = "https://github.com/pi-hole/FTL"
 LICENSE = "EUPL-1.2"
 LIC_FILES_CHKSUM = "file://LICENSE;md5=ad78970d0f0174fa07b68411168b2378"
 
-# git + tag + SRCREV (niente archivi /archive/ di GitHub: wiki, 17-trappole)
 SRC_URI = " \
     git://github.com/pi-hole/FTL.git;protocol=https;branch=master;tag=v${PV} \
     file://0001-cmake-cross-compile-without-xxd-setcap-and-verify-at.patch \
@@ -17,14 +18,6 @@ SRCREV = "29c8b13f4bba0c4f4f47598e45a65cbf1cedac88"
 
 inherit cmake pkgconfig
 
-# Le librerie che FTL cerca da se' (src/CMakeLists.txt):
-#   nettle (con hogweed) e gmp  DNSSEC di dnsmasq
-#   libidn2, libunistring       nomi di dominio internazionali
-# Spente: dbus, readline (vorrebbe anche libtermcap, che qui non c'e'),
-# conntrack e nftset di dnsmasq (non servono alla stazione), e TLS: FTL
-# 6.8 usa l'API di mbedTLS 4 (mbedtls_x509write_crt_pem a 3 argomenti),
-# meta-networking ha la 3.6. Il pannello web resta in http, sulla rete
-# di casa; la porta 443 di FTL e' "facoltativa" (443os) e non si apre.
 DEPENDS = "nettle gmp libidn2 libunistring"
 EXTRA_OECMAKE = " \
     -DUSE_DBUS=OFF \
@@ -36,9 +29,6 @@ EXTRA_OECMAKE = " \
     -DFTL_SOURCE_ROOT=/usr/src/debug/${BPN}/${PV} \
 "
 
-# La versione che FTL mostra (pihole-FTL -v, il pannello web) la prende
-# da git; qui la si da' fissa, senza dipendere da com'e' fatta la copia
-# di bitbake (gen_version.cmake legge queste variabili d'ambiente).
 export GIT_BRANCH = "master"
 export GIT_HASH = "29c8b13f"
 export GIT_VERSION = "v${PV}"

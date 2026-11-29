@@ -1,11 +1,6 @@
-/*
- * meteo - pezzi comuni dell'interfaccia (vedi disegno.h).
- *
- * Lo schermo e' quasi sempre fermo: si ridisegna tutto solo quando
- * arrivano dati nuovi (ogni 30 minuti), quando cambia il minuto
- * dell'orologio o la riga di stato. Gli effetti costosi (ombre sfocate)
- * si calcolano una volta per misura e restano in memoria.
- */
+/* Drawing helpers shared by menu, meteo and meteo-imposta: glass panels,
+ * text, icons, clock (all QPainter on the CPU). */
+
 #include <QFontDatabase>
 #include <QFontMetrics>
 #include <QHash>
@@ -47,11 +42,9 @@ void ui_inizia(const char *risorse, const char *font)
     }
 }
 
-/* --- font e immagini ----------------------------------------------- */
-
 const QFont &ui_font(char peso, int px)
 {
-    static std::map<int, QFont> font;       /* riferimenti stabili */
+    static std::map<int, QFont> font;
     const int chiave = peso * 1000 + px;
     auto i = font.find(chiave);
     if (i != font.end())
@@ -94,9 +87,6 @@ void ui_sfondo(QPainter &p, const Tema &t)
     ui_immagine(p, QStringLiteral("sfondo-") + QLatin1String(t.nome), 0, 0);
 }
 
-/* --- ombre --------------------------------------------------------- */
-
-/* sfocatura a scatola, tre passate per verso: quasi una gaussiana */
 static void sfoca(QImage &img, int r)
 {
     const int w = img.width(), h = img.height(), n = 2 * r + 1;
@@ -128,9 +118,6 @@ static void sfoca(QImage &img, int r)
     }
 }
 
-/* L'ombra (o l'alone) di un pannello w x h: il rettangolo arrotondato
- * allargato di spread, sfocato su "larghezza" pixel, nel colore e
- * nell'opacita' chiesti. In memoria per misura e colore. */
 static QImage ombra(int w, int h, int raggio, int larghezza, int spread, QRgb c, int opa)
 {
     static QHash<QString, QImage> cache;
@@ -169,8 +156,6 @@ static void disegna_ombra(QPainter &p, int x, int y, int w, int h, int raggio, i
                 ombra(w, h, raggio, larghezza, spread, c, opa));
 }
 
-/* --- pannelli ------------------------------------------------------ */
-
 Pannello::Pannello(QPainter &p, const Tema &t, int x, int y, int w, int h, int raggio,
                    const Alone *a)
     : p_(p)
@@ -189,14 +174,11 @@ Pannello::Pannello(QPainter &p, const Tema &t, int x, int y, int w, int h, int r
     forma.addRoundedRect(QRectF(x, y, w, h), r, r);
     p.setPen(Qt::NoPen);
 
-    /* il vetro: il fondo sfocato, nella posizione del fondo vero, cosi'
-     * dal pannello si vede "lo stesso" paesaggio, sfocato */
     p.setBrush(QBrush(immagine(QStringLiteral("vetro-") + QLatin1String(t.nome))));
     p.drawPath(forma);
     p.setBrush(colore(t.tinta, t.tinta_opa));
     p.drawPath(forma);
 
-    /* il riflesso: bianco in alto, sfuma a meta' pannello */
     QPainterPath alto;
     alto.addRect(x, y, w, h * 45 / 100);
     QLinearGradient g(0, y, 0, y + h * 45 / 100);
@@ -232,8 +214,6 @@ Pannello::~Pannello()
     p_.restore();
 }
 
-/* --- testi e forme ------------------------------------------------- */
-
 void ui_testo(QPainter &p, const QString &s, const QFont &f, QRgb c, int x, int y, int w,
               Allinea a)
 {
@@ -268,7 +248,6 @@ void ui_rettangolo(QPainter &p, int x, int y, int w, int h, QRgb c, int opa, int
     p.restore();
 }
 
-/* un cerchio pieno con il bordo bianco di 2 px (i punti sui grafici) */
 static void punto(QPainter &p, int x, int y, int d, QRgb c)
 {
     p.save();
@@ -278,8 +257,6 @@ static void punto(QPainter &p, int x, int y, int d, QRgb c)
     p.drawEllipse(QRectF(x + 1, y + 1, d - 2, d - 2));
     p.restore();
 }
-
-/* --- formattazione ------------------------------------------------- */
 
 static const QString TRATTINO = QStringLiteral("—");
 
@@ -332,8 +309,6 @@ QString ui_luna()
     return QStringLiteral("%1 · %2%").arg(QLatin1String(nome)).arg(lround(illum * 100));
 }
 
-/* --- orologio e stato ---------------------------------------------- */
-
 static time_t adesso_finto;
 static QString stato_testo;
 
@@ -374,8 +349,6 @@ const QString &ui_stato()
     return stato_testo;
 }
 
-/* --- blocchi ------------------------------------------------------- */
-
 void ui_grafico_ore(QPainter &p, const Tema &t, const meteo_t *m, int x, int y, int w, int h,
                     int n, int icone_ogni)
 {
@@ -386,7 +359,7 @@ void ui_grafico_ore(QPainter &p, const Tema &t, const meteo_t *m, int x, int y, 
     }
     if (n > m->n_ore)
         n = m->n_ore;
-    int passo = n > 12 ? 3 : 2;           /* ogni quante ore le scritte */
+    int passo = n > 12 ? 3 : 2;
     int col = w / n;
     int x0 = x + (w - col * n) / 2;
     int alto_icone = icone_ogni ? 28 : 0;
@@ -408,7 +381,6 @@ void ui_grafico_ore(QPainter &p, const Tema &t, const meteo_t *m, int x, int y, 
         tmin -= 1;
     }
 
-    /* barre della pioggia, dietro alla linea */
     int alt_barre = area * 55 / 100;
     for (int i = 0; i < n; i++) {
         double prob = m->ore[i].prob;
@@ -420,7 +392,6 @@ void ui_grafico_ore(QPainter &p, const Tema &t, const meteo_t *m, int x, int y, 
         ui_rettangolo(p, x0 + col * i + 2, y_linea1 - hb, col - 4, hb, t.pioggia, 150, 3);
     }
 
-    /* linea della temperatura */
     QPolygonF linea;
     for (int i = 0; i < n; i++) {
         double v = m->ore[i].temp == METEO_ND ? tmin : m->ore[i].temp;
@@ -465,7 +436,6 @@ void ui_giorni_colonne(QPainter &p, const Tema &t, const meteo_t *m, int x, int 
         ui_testo(p, i == 0 ? QStringLiteral("Oggi") : QString::fromUtf8(meteo_giorno_settimana(g->data, 1)),
                  ui_font('M', 15), t.testo2, cx, y, col, CENTRO);
         ui_icona(p, g->codice, 1, icona_px, cx + (col - icona_px) / 2, yi);
-        /* "max  min": la massima nel colore del testo, la minima piu' tenue */
         const QFont &f = ui_font('M', 18);
         const QString max = ui_gradi(g->tmax) + QStringLiteral("  "), min = ui_gradi(g->tmin);
         int lm = ui_larghezza(f, max), x1 = cx + (col - lm - ui_larghezza(f, min)) / 2;
@@ -551,7 +521,6 @@ void ui_bussola(QPainter &p, const Tema &t, const meteo_t *m, int cx, int cy, in
     if (!m->valido || m->vento_dir == METEO_ND)
         return;
     int lato = r >= 50 ? 64 : 40;
-    /* la direzione e' da dove viene il vento: la freccia va dove soffia */
     p.save();
     p.setRenderHint(QPainter::SmoothPixmapTransform);
     p.translate(cx, cy);
@@ -581,8 +550,6 @@ void ui_arco_sole(QPainter &p, const Tema &t, const meteo_t *m, int x, int y, in
     if (frazione > 1)
         frazione = 1;
 
-    /* mezzo cerchio in alto, da sinistra (alba) a destra (tramonto); la
-     * parte gia' percorsa dal sole in arancio */
     const QRectF arco(ax + 2, ay + 2, d - 4, d - 4);
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
@@ -649,7 +616,6 @@ void ui_aria(QPainter &p, const Tema &t, const meteo_t *m, int x, int y, int w, 
     if (!pollini)
         return;
 
-    /* pollini: i tre piu' alti sopra 1 granulo/m3 */
     QString riga = QStringLiteral("Pollini: ");
     int ordine[METEO_POLLINI], n = 0, nd = 1;
     for (int i = 0; i < METEO_POLLINI; i++) {
@@ -666,7 +632,7 @@ void ui_aria(QPainter &p, const Tema &t, const meteo_t *m, int x, int y, int w, 
         riga += QStringLiteral("non disponibili");
     else if (n == 0)
         riga += QStringLiteral("assenti");
-    int massimo = w < 240 ? 2 : 3;      /* su una riga sola */
+    int massimo = w < 240 ? 2 : 3;
     for (int i = 0; i < n && i < massimo; i++)
         riga += QStringLiteral("%1%2 %3")
                     .arg(i ? QStringLiteral(" · ") : QString(),

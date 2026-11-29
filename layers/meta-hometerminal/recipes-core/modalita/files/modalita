@@ -1,15 +1,6 @@
 #!/bin/bash
-# modalita - mostra o cambia la modalita' della stazione.
-#
-#   modalita              la modalita' attiva
-#   modalita menu         il menu sul display
-#   modalita meteo        la dashboard meteo
-#   modalita giochi       la stazione giochi
-#   modalita pc           il login sul display (PC Linux)
-#
-# Funziona anche da SSH. Serve root: da utente si rilancia con sudo.
-# Passando dalla modalita' PC a un'altra la sessione sul display si
-# chiude (anche quella da cui si e' lanciato il comando, se e' li').
+# modalita [menu|meteo|giochi|pc]: shows or changes the station mode by
+# starting its target. Needs root: re-runs itself with sudo.
 
 case "${1:-}" in
     "")

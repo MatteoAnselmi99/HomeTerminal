@@ -1,12 +1,5 @@
-/*
- * reti - prova sul PC: un wpa_supplicant finto al posto di wpa.c.
- * Risponde ai comandi che usa app.c come quello vero (testo e formati di
- * STATUS, SCAN_RESULTS, LIST_NETWORKS...), tiene le sue reti salvate e,
- * a SELECT_NETWORK, manda l'evento giusto: collegato se la chiave e'
- * quella di "password-giusta" (o la rete e' aperta), password sbagliata
- * altrimenti; con la rete "Lontana" nessun evento (si scade il tempo).
- * Stampa i comandi ricevuti (senza chiavi) per controllarli.
- */
+/* Fake wpa_supplicant for the PC test: canned networks and replies. */
+
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -90,7 +83,7 @@ int wpa_apri(const char *iface)
     (void)iface;
     rete_t *r = aggiungi("CasaRossi");
     strcpy(r->key_mgmt, "WPA-PSK");
-    r = aggiungi("Vodafone-A1B2C3");     /* salvata, con una password vecchia */
+    r = aggiungi("Vodafone-A1B2C3");
     strcpy(r->key_mgmt, "WPA-PSK");
     r->priorita = 3;
     return 0;
@@ -231,7 +224,6 @@ int wpa_evento(char *buf, size_t m)
     return (int)strlen(buf);
 }
 
-/* per pc.cpp: le reti salvate alla fine */
 void wpa_pc_stampa(void)
 {
     char t[64];

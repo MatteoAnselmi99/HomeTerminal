@@ -1,17 +1,5 @@
-/*
- * giochi - prova sul PC: al posto del display un buffer in memoria,
- * al posto della tastiera un giocatore automatico. Serve per gli
- * screenshot e per far girare i giochi per migliaia di fotogrammi
- * (anche con -fsanitize) senza la scheda.
- *
- *   giochi-pc [-n fotogrammi] [-s f1,f2,...] [-o prefisso]
- *                    [-i attesa] [-x f1,f2,...] [-f periodo] [gioco]
- *
- * -s: i fotogrammi da salvare come <prefisso>-<f>.ppm; -i: per quanti
- * fotogrammi il giocatore automatico non tocca niente (schermata del
- * titolo); -x: i fotogrammi in cui preme Esc; -f: ogni quanti fotogrammi
- * preme Spazio (7). Senza gioco parte dalla scelta.
- */
+/* PC test: runs the games without DRM and saves chosen frames as images. */
+
 #include <getopt.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -95,9 +83,6 @@ void schermo_chiudi(void)
 {
 }
 
-/* Il giocatore automatico: Invio per iniziare, poi tiene una freccia a
- * caso (o nessuna) per un tratto, preme Spazio e X a intervalli fissi;
- * ogni tanto la pausa, ed Esc nei fotogrammi chiesti. */
 void tastiera_apri(void)
 {
     srand(7);
@@ -105,7 +90,7 @@ void tastiera_apri(void)
 
 void tastiera_leggi(tasti_t *t)
 {
-    static int verso = -1, durata;  /* -1 nessuna freccia, poi su, sinistra, giu', destra */
+    static int verso = -1, durata;
     memset(t, 0, sizeof(*t));
     for (int i = 0; i < n_esc; i++)
         if (esc[i] == fotogramma)
@@ -113,7 +98,7 @@ void tastiera_leggi(tasti_t *t)
     if (fotogramma < attesa)
         return;
     if (fotogramma % 40 == 20)
-        t->invio = 1;               /* inizia (e salta la fine partita) */
+        t->invio = 1;
     if (durata-- <= 0) {
         verso = rand() % 5 - 1;
         durata = 20 + rand() % 90;

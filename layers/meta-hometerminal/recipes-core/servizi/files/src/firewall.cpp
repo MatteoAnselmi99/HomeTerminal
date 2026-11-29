@@ -1,19 +1,6 @@
-/*
- * firewall - la BeagleBone come firewall della rete di casa, dalla
- * scrivania:
- *
- *   Generale      acceso o spento; gateway (il traffico della casa passa
- *                 dalla scheda) e DHCP (la scheda da' gli indirizzi, con
- *                 se' come gateway), con le avvertenze
- *   Dispositivi   quali dispositivi restano senza internet (per MAC,
- *                 dall'elenco del monitor di rete o scritto a mano)
- *   Porte         porte bloccate verso internet (gruppi pronti e altre)
- *   Scheda        cosa della scheda stessa si raggiunge dalla rete
- *
- * Salva /etc/servizi/firewall.conf; lo script applica (root)
- * scrive le regole di nftables, l'inoltro e il DHCP di systemd-networkd,
- * e dice com'e' andata in /run/servizi/firewall.stato.
- */
+/* Firewall window: board protection, home gateway and DHCP, blocked devices
+ * and ports; saves /etc/servizi/firewall.conf. */
+
 #include <QFontMetrics>
 #include <algorithm>
 
@@ -119,7 +106,6 @@ public:
     }
 
 private:
-    /* --- Generale ---------------------------------------------------- */
 
     void generale(QPainter &p, int w, int h)
     {
@@ -134,7 +120,6 @@ private:
                 [this](bool v) { gateway_ = v; }, acceso_);
         casella(p, T("dhcp"), QRect(16, 182, 330, 32), T("La scheda dà gli indirizzi (DHCP)"), dhcp_,
                 [this](bool v) { dhcp_ = v; }, acceso_ && gateway_);
-        /* "da 192.168.1.[100] a 192.168.1.[199]" */
         QString rete = indirizzo("eth0");
         rete = rete.left(rete.lastIndexOf(QLatin1Char('.')) + 1);
         const QFont &fr = pfont('R', 15);
@@ -166,17 +151,13 @@ private:
         testo_a_capo(p, QRect(16, 232, w - 32, 150), avviso, pfont('R', 13), acceso_ && gateway_ ? C_ARANCIO : C_GRIGIO);
     }
 
-    /* --- Dispositivi -------------------------------------------------- */
-
     void dispositivi(QPainter &p, int w, int h)
     {
         scrivi(p, QRect(16, 96, w - 32, 22),
                gateway_ && acceso_ ? T("Spunta i dispositivi da lasciare senza internet (per indirizzo MAC):")
                                    : T("Vale solo con il firewall acceso e il gateway (scheda Generale)."),
                pfont('R', 14), gateway_ && acceso_ ? C_GRIGIO : C_ARANCIO);
-        /* l'elenco: i dispositivi del monitor, poi i bloccati che il
-         * monitor non conosce */
-        QVector<QPair<QString, QString>> voci;          /* mac, descrizione */
+        QVector<QPair<QString, QString>> voci;
         for (const Dispositivo &d : disp_) {
             const QString prod = produttore(d.mac);
             const bool ha_nome = !d.nome.isEmpty() && d.nome != QLatin1String("-");
@@ -225,8 +206,6 @@ private:
         messaggio(T("%1 aggiunto: Salva per applicare").arg(m), C_GRIGIO);
     }
 
-    /* --- Porte -------------------------------------------------------- */
-
     void porte(QPainter &p, int w, int h)
     {
         (void)h;
@@ -241,8 +220,6 @@ private:
         scrivi(p, QRect(16, y, 260, 36), T("Altre porte (es. 8080 5000-5100)"), pfont('R', 14), C_GRIGIO);
         campo(p, T("altre"), QRect(280, y, w - 296, 36), &altre_, T("nessuna"), {}, 80, CIFRE_PORTE);
     }
-
-    /* --- Scheda --------------------------------------------------------- */
 
     void servizi(QPainter &p, int w, int h)
     {
@@ -260,8 +237,6 @@ private:
         testo_a_capo(p, QRect(16, 122 + N_SERVIZI * 34 + 12, w - 32, 90), nota, pfont('R', 13),
                      servizio_[0] ? C_GRIGIO : C_ARANCIO);
     }
-
-    /* --- configurazione ------------------------------------------------- */
 
     void carica()
     {

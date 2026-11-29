@@ -1,13 +1,9 @@
-/*
- * giochi - grafica in pixel art (vedi grafica.h).
- */
+/* Drawing into the RGB565 frame: rectangles, gradients, sprites, 5x7 font. */
+
 #include <string.h>
 
 #include "grafica.h"
 
-/* Font 5x7: per ogni carattere 7 righe, i 5 bit bassi da sinistra a
- * destra (bit 4 = colonna sinistra). Solo cio' che serve: cifre,
- * maiuscole, qualche simbolo; le minuscole si scrivono maiuscole. */
 static const uint8_t font[][7] = {
     [' ' - ' '] = { 0, 0, 0, 0, 0, 0, 0 },
     ['!' - ' '] = { 0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04 },

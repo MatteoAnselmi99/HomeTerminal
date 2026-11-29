@@ -1,3 +1,4 @@
+# Graphical PC mode: Weston desktop, icons, foot and the apri launcher.
 SUMMARY = "HomeTerminal - la modalita' PC sul display con un'interfaccia grafica (Weston)"
 DESCRIPTION = "Weston (Wayland) disegnato con la CPU: una scrivania con il \
 mare di sfondo, le icone dei programmi (frecce e Ctrl+Invio), il pannello \
@@ -19,7 +20,6 @@ SRC_URI = " \
 "
 S = "${UNPACKDIR}"
 
-# l'utente che usa la scrivania (lo stesso di menu, meteo e giochi)
 HOMETERMINAL_UTENTE ?= "utente"
 
 do_install() {
@@ -44,21 +44,6 @@ FILES:${PN} = " \
     ${datadir}/pc-grafica \
 "
 
-# NO_RECOMMENDATIONS nell'immagine: tutto esplicito.
-#   weston              compositor e weston-desktop-shell (la scrivania,
-#                       con le icone: patch in weston_%.bbappend; porta
-#                       xkeyboard-config per la tastiera italiana)
-#   ttf-dejavu-*        i caratteri: monospazio per i terminali, sans per
-#                       il pannello (le raccomandazioni di weston, cioe'
-#                       liberation-fonts e weston-init, non entrano)
-#   pam-plugin-*        i moduli del file in /etc/pam.d (pam_unix arriva
-#                       con libpam-runtime; pam_systemd con systemd)
-#   bash                la shell di login dei terminali
-#   foot                il terminale
-#   meteo        lo sfondo (sfondo-oceano.png) e l'icona Meteo
-#                       (meteo-imposta)
-#   reti, servizi, foto, ranger, neovim, htop
-#                       quello che aprono le icone
 RDEPENDS:${PN} = " \
     weston \
     foot \

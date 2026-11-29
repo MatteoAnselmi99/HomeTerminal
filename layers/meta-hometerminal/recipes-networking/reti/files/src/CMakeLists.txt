@@ -1,10 +1,5 @@
-# reti (Qt6, QtGui: una QRasterWindow nella scrivania Weston, via
-# Wayland, disegnata con QPainter). wpa.c, indirizzo.c e psk.c restano in
-# C: solo syscall (socket di wpa_supplicant, netlink, ioctl).
-#
-# reti-pc e' la prova (supplicant e indirizzo finti, schermo in
-# memoria): si costruisce con il resto ma non si installa; si lancia
-# sotto qemu-arm (pc/prova-sul-pc).
+# reti (Qt6, QtGui): a raster window in the Weston desktop; the system part
+# in C (wpa_supplicant socket, PSK, address). reti-pc is the PC test.
 cmake_minimum_required(VERSION 3.16)
 project(reti LANGUAGES C CXX)
 

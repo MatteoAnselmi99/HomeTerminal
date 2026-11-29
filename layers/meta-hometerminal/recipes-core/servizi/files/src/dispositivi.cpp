@@ -1,6 +1,5 @@
-/*
- * dispositivi - archivio del monitor e produttori (vedi dispositivi.h).
- */
+/* Devices seen by monitord: reads and parses its list for the windows. */
+
 #include <QFile>
 #include <algorithm>
 #include <arpa/inet.h>
@@ -91,11 +90,6 @@ QString richiesta_monitor(const char *cosa)
     return ok ? QString() : T("scrittura non riuscita");
 }
 
-/* --- produttori ------------------------------------------------------ */
-
-/* Il file di nmap ha righe "AABBCC Nome" (prefissi di 24 bit) e qualche
- * prefisso piu' lungo, non in ordine: si tengono solo quelli di 24 bit,
- * in un indice ordinato (prefisso, posizione del nome nel file). */
 struct Voce {
     quint32 prefisso;
     quint32 inizio, lunghezza;

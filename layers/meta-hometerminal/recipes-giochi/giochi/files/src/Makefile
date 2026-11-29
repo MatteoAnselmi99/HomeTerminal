@@ -1,8 +1,5 @@
-# giochi - compilazione per la scheda (bitbake passa CC, CFLAGS e
-# LDFLAGS nell'ambiente; pkg-config e' quello del sysroot).
-#
-# Un solo programma con tutti i giochi (giochi.c); <gioco> (invaders, tetris, pacman, pong) sono
-# collegamenti che lo aprono direttamente su quel gioco.
+# bitbake passes CC and CFLAGS; "make pc" builds the PC test outside the
+# layer, in build/giochi-pc.
 PROGRAMMA = giochi
 GIOCHI = invaders tetris pacman pong
 OGGETTI = giochi.o invaders.o tetris.o pacman.o pong.o record.o schermo.o tastiera.o grafica.o vt.o
@@ -20,9 +17,6 @@ $(PROGRAMMA): $(OGGETTI)
 %.o: %.c $(INTESTAZIONI)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-# Prova sul PC (gcc dell'host, niente DRM): make pc. Il programma va in
-# build/giochi-pc, fuori dal layer: in src/ finirebbe nei
-# sorgenti della recipe.
 PC_DIR ?= ../../../../../../build/giochi-pc
 pc:
 	mkdir -p $(PC_DIR)

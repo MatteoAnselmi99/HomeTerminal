@@ -1,4 +1,5 @@
-/* giochi - sul PC la console non si tocca (prova con pc.c). */
+/* PC build: the console is left alone. */
+
 #include "vt.h"
 
 void vt_grafica(void)

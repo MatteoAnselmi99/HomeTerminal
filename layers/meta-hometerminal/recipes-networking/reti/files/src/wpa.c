@@ -1,10 +1,6 @@
-/*
- * reti - interfaccia di controllo di wpa_supplicant (vedi wpa.h).
- *
- * Ogni socket del client ha un indirizzo suo nel filesystem (in
- * $XDG_RUNTIME_DIR, o /tmp): wpa_supplicant risponde all'indirizzo da cui
- * arriva il comando. All'uscita gli indirizzi si cancellano.
- */
+/* wpa_supplicant control interface over its Unix socket (group netdev):
+ * scan, results, add and select a network; no wpa_cli. */
+
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -47,7 +43,6 @@ static int collega(const char *iface, char *nome, int k)
     return fd;
 }
 
-/* invia e aspetta la risposta, saltando gli eventi ("<n>...") */
 static int richiesta(int fd, const char *cmd, char *risp, size_t n)
 {
     if (send(fd, cmd, strlen(cmd), 0) < 0)
@@ -65,7 +60,7 @@ static int richiesta(int fd, const char *cmd, char *risp, size_t n)
         risp[l] = '\0';
         if (l > 0 && risp[0] == '<')
             continue;
-        while (l > 0 && risp[l - 1] == '\n')     /* senza l'a capo finale */
+        while (l > 0 && risp[l - 1] == '\n')
             risp[--l] = '\0';
         return (int)l;
     }
@@ -114,7 +109,7 @@ static int vcomando(char *risp, size_t n, const char *fmt, va_list ap)
         return -1;
     vsnprintf(cmd, sizeof(cmd), fmt, ap);
     int r = richiesta(fd_cmd, cmd, risp, n);
-    memset(cmd, 0, sizeof(cmd));        /* poteva contenere una chiave */
+    memset(cmd, 0, sizeof(cmd));
     return r;
 }
 
@@ -149,7 +144,7 @@ int wpa_evento(char *buf, size_t n)
         return 0;
     buf[l] = '\0';
     char *p = buf;
-    if (*p == '<') {                    /* "<3>CTRL-EVENT-..." -> senza livello */
+    if (*p == '<') {
         char *q = strchr(p, '>');
         if (q)
             p = q + 1;

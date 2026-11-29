@@ -1,6 +1,5 @@
-# servizi: l'esito di applica (da tutti leggibile), le richieste e
-# lo stato del monitor (scrivibili dal gruppo servizi), cio' che applica
-# genera (solo root), la cartella condivisa del file server.
+# applica's results (world-readable), monitor state (group servizi),
+# applica's generated files (root only) and the shared folder.
 d /run/servizi 0755 root root -
 d /run/monitor 0775 monitor servizi -
 d /var/lib/servizi 0700 root root -

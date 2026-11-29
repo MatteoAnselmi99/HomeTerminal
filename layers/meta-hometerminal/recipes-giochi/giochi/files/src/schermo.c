@@ -1,13 +1,6 @@
-/*
- * giochi - schermo su DRM (vedi schermo.h).
- *
- * Due "dumb buffer" RGB565 (il formato che l'uscita LCD della BeagleBone
- * verso l'HDMI accetta, vedi la wiki, 17-trappole), il modo gia' impostato (dalla
- * console: 800x480), e a ogni fotogramma un page flip: il display passa
- * all'altro buffer al refresh successivo, senza strappi. Si aspetta
- * quel momento: il gioco gira al ritmo del display (~66 Hz).
- * Alla chiusura si rimette il buffer della console (il CRTC salvato).
- */
+/* DRM dumb buffer in RGB565 on the mode already set: no modeset, the HDMI
+ * bridge only accepts one mode. Page flip on vblank. */
+
 #include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>
@@ -106,10 +99,6 @@ int schermo_apri(void)
     drmModeFreeResources(res);
     if (!crtc)
         return -1;
-    /* Il modo gia' impostato (dalla console o dal programma di prima), se
-     * va bene: cosi' aprire il gioco e' solo un altro buffer sullo stesso
-     * modo, non un cambio di modo completo (uscita LCD spenta e riaccesa,
-     * chip HDMI riprogrammato). */
     salvato = drmModeGetCrtc(fd, crtc);
     if (salvato && salvato->mode_valid && salvato->mode.hdisplay >= SCHERMO_L &&
         salvato->mode.vdisplay >= SCHERMO_A)
@@ -132,8 +121,6 @@ int schermo_apri(void)
 
 tela_t *schermo_retro(void)
 {
-    /* il gioco disegna in 800x480 in alto a sinistra: va bene anche se il
-     * display fosse piu' grande */
     tela.px = buf[retro].mappa;
     tela.passo = buf[retro].pitch / 2;
     return &tela;
@@ -147,11 +134,10 @@ void schermo_mostra(void)
         while (in_attesa) {
             struct pollfd p = { .fd = fd, .events = POLLIN };
             if (poll(&p, 1, 100) <= 0)
-                break;              /* niente evento: si va avanti lo stesso */
+                break;
             drmHandleEvent(fd, &ctx);
         }
     } else {
-        /* senza page flip: si cambia buffer subito, a ritmo fisso */
         drmModeSetCrtc(fd, crtc, buf[retro].fb, 0, 0, &connettore, 1, &modo);
         usleep(15000);
     }

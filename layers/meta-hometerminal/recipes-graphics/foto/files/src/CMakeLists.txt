@@ -1,5 +1,4 @@
-# foto (Qt6, QtGui: una QRasterWindow nella scrivania Weston, via
-# Wayland, disegnata con QPainter). Lo compila bitbake con qt6-cmake.
+# foto: Qt6 (QtGui only), a raster window in the Weston desktop.
 cmake_minimum_required(VERSION 3.16)
 project(foto LANGUAGES CXX)
 

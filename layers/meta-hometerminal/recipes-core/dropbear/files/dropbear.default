@@ -1,13 +1,2 @@
-# Argomenti di dropbear su questo dispositivo.
-#
-#   -s   niente autenticazione a password, mai. Si entra SOLO con la
-#        chiave in ~/.ssh/authorized_keys (utente). E' la riga
-#        che rende innocuo l'empty-root-password dell'immagine sulla
-#        rete, e che tiene la password di utente fuori dalla porta 22.
-#   -w   root non entra via SSH: si entra come utente e si usa sudo.
-#        La password vuota di root vale solo sulla SERIALE
-#        (/etc/securetty), dove chi la usa ha gia' la scheda in mano.
-#
-# Attenzione: la feature di immagine allow-root-login toglie "-w" da
-# questa riga (rootfs-postcommands); in local.conf non c'e'.
+# -s: no password logins over SSH; -w: root cannot log in over SSH.
 DROPBEAR_EXTRA_ARGS="-s -w"

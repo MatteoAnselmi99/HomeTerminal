@@ -1,3 +1,5 @@
+# The flasher's writer: script, service and LED wave. Everything explicit:
+# bmaptool needs xz for .xz images, and its recipe does not pull it in.
 SUMMARY = "HomeTerminal - scrive hometerminal-image nella eMMC (per l'immagine hometerminal-flasher)"
 DESCRIPTION = "A fine boot, sulla microSD di hometerminal-flasher: trova la eMMC, \
 ci scrive con bmaptool l'immagine hometerminal-image che sta nel rootfs, mostra \
@@ -34,9 +36,4 @@ do_install() {
 SYSTEMD_SERVICE:${PN} = "scrivi-emmc.service"
 FILES:${PN} += "${libexecdir}/flasher ${systemd_unitdir}/system-preset"
 
-# NO_RECOMMENDATIONS: tutto esplicito.
-#   bmaptool        la scrittura (Python); per i .xz lancia "xz -d -c"
-#   xz              il decompressore che bmaptool usa
-#   kbd             setfont, per il carattere grande sul display
-#   terminus-font-consolefonts   ter-v24b
 RDEPENDS:${PN} = "bmaptool xz kbd terminus-font-consolefonts"

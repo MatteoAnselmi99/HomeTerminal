@@ -1,19 +1,7 @@
 #!/bin/sh
-# Serve alla BeagleBone i pacchetti costruiti qui, per opkg.
-#
-#     <progetto>/build/serve-feed
-#
-# Prima rigenera l'indice dei pacchetti (bitbake package-index), poi
-# pubblica tmp/deploy via HTTP sulla porta 8000: la scheda li cerca in
-# http://<ip di questo PC>:8000/ipk/<architettura>/ (HOMETERMINAL_FEED_URI
-# in conf/personale.conf). Ctrl-C per fermarlo.
-#
-# Sulla scheda:
-#     opkg update
-#     opkg install <pacchetto>
-#
-# Un pacchetto nuovo va prima costruito ("bitbake <recipe>"), poi si
-# rilancia questo script per aggiornare l'indice.
+# Serves the packages built here to the board's opkg on port 8000, after
+# bitbake package-index. The board's feed address is HOMETERMINAL_FEED_URI.
+
 set -e
 BUILD=$(cd "$(dirname "$0")" && pwd)
 cd "$BUILD/../layers/openembedded-core"

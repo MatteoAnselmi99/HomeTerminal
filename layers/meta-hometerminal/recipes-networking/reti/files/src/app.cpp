@@ -1,32 +1,6 @@
-/*
- * reti - elenco delle reti WiFi, password, collegamento (vedi
- * app.h). Stesso comportamento di ~/wifi (lo script della modalita'
- * testo), ma in una finestra:
- *
- *   - le reti dalla ricerca di wpa_supplicant, una per nome (il segnale
- *     migliore fra le antenne), dalla piu' forte; le nascoste si saltano;
- *   - Invio su una rete: la password in una casella (per le reti aperte
- *     niente); per una rete gia' salvata, Invio a casella vuota prova
- *     con la password salvata;
- *   - la prova: la rete si aggiunge (o si riusa quella salvata), si
- *     seleziona, si aspetta l'associazione (30 s) e poi l'indirizzo dal
- *     DHCP (20 s). Se va, le copie vecchie con lo stesso nome spariscono,
- *     la rete prende la precedenza sulle altre e si salva su disco
- *     (SAVE_CONFIG). Se non va (password sbagliata, rete che non
- *     risponde, niente DHCP), la rete aggiunta si toglie e si torna a
- *     quella di prima;
- *   - nella configurazione va la chiave (PSK) ricavata dalla password,
- *     non la password; solo le reti solo-WPA3 (SAE) vogliono la password
- *     vera. Reti aziendali (802.1X) e WEP non sono gestite.
- *
- * Tasti: su/giu' scelgono, Invio collega, R cerca di nuovo, Esc esce;
- * nella casella Tab mostra/nasconde la password, Esc torna all'elenco.
- *
- * La logica e' quella della versione LVGL (fino al 2026-10-24), a buffer
- * fissi; cambia solo il disegno, ora con QPainter. Nessuna attesa
- * attiva: i tempi li tengono due QTimer, gli eventi arrivano dai socket
- * (main.cpp).
- */
+/* reti: network list, password field and connection, drawn with QPainter;
+ * keyboard only. */
+
 #include <QFontDatabase>
 #include <QFontMetrics>
 #include <QPainterPath>
@@ -67,10 +41,10 @@ static const char *const NOMI_SIC[] = { "aperta", "WPA", "WPA2", "WPA2/WPA3", "W
 struct rete_t {
     uint8_t ssid[32];
     int len;
-    int segnale;                        /* dBm, il migliore */
+    int segnale;
     int freq;
-    int eap, psk, wpa2, sae, wep;       /* dai flag di tutte le antenne */
-    int salvata;                        /* id fra le reti salvate, o -1 */
+    int eap, psk, wpa2, sae, wep;
+    int salvata;
 };
 
 enum { ELENCO, PASSWORD, COLLEGO, ESITO, BLOCCATO };
@@ -85,23 +59,20 @@ std::function<uint32_t()> app_ms = [] {
 
 static int stato = ELENCO;
 static rete_t reti[MAX_RETI];
-static int n_reti, scelta, primo;       /* primo: la prima riga visibile */
-static char buf[16384];                 /* risposte di wpa_supplicant */
+static int n_reti, scelta, primo;
+static char buf[16384];
 
-/* stato attuale del supplicant */
 static int collegato, cur_id = -1;
 static uint8_t cur_ssid[32];
 static int cur_len;
 static char ip[16];
 
-/* la prova in corso */
 static int nid_prova = -1, nuova_prova, fase_dhcp;
 static uint32_t inizio_prova;
 static rete_t prova;
-static char suggerimento[160];          /* il testo sopra la casella */
+static char suggerimento[160];
 static int errore_mostrato;
 
-/* cosa si vede: la riga di stato e il pannello in mezzo */
 static QString testo_stato;
 static QRgb colore_stato = GRIGIO;
 static bool pan_visibile, campo_visibile, password_nascosta = true;
@@ -117,15 +88,11 @@ static void ridisegna()
         app_ridisegna();
 }
 
-/* --- testo ------------------------------------------------------------ */
-
 static int esa(char c)
 {
     return isdigit((unsigned char)c) ? c - '0' : tolower((unsigned char)c) - 'a' + 10;
 }
 
-/* SSID come lo scrive wpa_supplicant (\xNN, \\, \", \e, \n, \r, \t) ->
- * byte */
 static int decodifica(const char *s, uint8_t *out, int max)
 {
     int n = 0;
@@ -150,7 +117,6 @@ static int decodifica(const char *s, uint8_t *out, int max)
     return n;
 }
 
-/* byte -> testo da mostrare (UTF-8; i caratteri di controllo come "?") */
 static QString testo_ssid(const uint8_t *s, int len)
 {
     char t[33];
@@ -185,7 +151,6 @@ static int sicurezza(const rete_t *r)
     return APERTA;
 }
 
-/* "campo<TAB>campo..." -> puntatori ai campi (la riga viene spezzata) */
 static int campi(char *riga, char **c, int max)
 {
     int n = 0;
@@ -198,8 +163,6 @@ static int campi(char *riga, char **c, int max)
     }
     return n;
 }
-
-/* --- dati da wpa_supplicant ------------------------------------------- */
 
 static void leggi_stato()
 {
@@ -220,7 +183,6 @@ static void leggi_stato()
     ind_attuale(IFACE, ip, sizeof(ip));
 }
 
-/* segna su reti[] quali sono gia' salvate */
 static void leggi_salvate()
 {
     char *r, *s, *c[4];
@@ -231,7 +193,7 @@ static void leggi_salvate()
         return;
     for (r = strtok_r(buf, "\n", &s); r; r = strtok_r(nullptr, "\n", &s)) {
         if (!isdigit((unsigned char)r[0]) || campi(r, c, 4) < 2)
-            continue;               /* l'intestazione */
+            continue;
         int l = decodifica(c[1], ss, 32);
         for (int i = 0; i < n_reti; i++)
             if (stessa(reti[i].ssid, reti[i].len, ss, l))
@@ -257,13 +219,13 @@ static void leggi_risultati()
         return;
     for (r = strtok_r(buf, "\n", &s); r; r = strtok_r(nullptr, "\n", &s)) {
         if (campi(r, c, 5) < 5 || !isdigit((unsigned char)c[1][0]))
-            continue;               /* intestazione o riga strana */
+            continue;
         int l = decodifica(c[4], ss, 32), k;
         int nulli = 1;
         for (k = 0; k < l; k++)
             nulli &= ss[k] == 0;
         if (l == 0 || nulli)
-            continue;               /* rete nascosta */
+            continue;
         for (k = 0; k < n_reti && !stessa(reti[k].ssid, reti[k].len, ss, l); k++)
             ;
         if (k == n_reti) {
@@ -289,13 +251,11 @@ static void leggi_risultati()
     }
     qsort(reti, (size_t)n_reti, sizeof(reti[0]), per_segnale);
     leggi_salvate();
-    scelta = 0;                     /* resta sulla rete scelta, se c'e' ancora */
+    scelta = 0;
     for (int i = 0; i < n_reti; i++)
         if (stessa(reti[i].ssid, reti[i].len, prima, lprima))
             scelta = i;
 }
-
-/* --- cosa si vede ----------------------------------------------------- */
 
 static int qualita(int dbm)
 {
@@ -366,10 +326,6 @@ static void torna_elenco()
     aggiorna();
 }
 
-/* --- la prova --------------------------------------------------------- */
-
-/* se c'e' una prova in corso: via la rete aggiunta, riaccese le altre
- * (SELECT_NETWORK le spegne), di nuovo sulla rete di prima */
 static void ripristina()
 {
     if (nid_prova < 0)
@@ -397,8 +353,6 @@ static void fallita(const char *motivo)
           QStringLiteral("Non riuscito: %1.\nResta la rete di prima.").arg(QString::fromUtf8(motivo)));
 }
 
-/* riuscita: via le copie vecchie con lo stesso nome, la precedenza su
- * tutte le altre, riaccese le altre, e su disco */
 static int salva(int nid)
 {
     char *r, *s, *c[4];
@@ -493,7 +447,6 @@ static void prova_rete(int nid, int nuova)
         timer_prova->start(500);
 }
 
-/* una rete nuova fra quelle del supplicant; il suo id o -1 */
 static int nuova_rete(int sic, const char *password)
 {
     char r[32], hex[65];
@@ -508,9 +461,9 @@ static int nuova_rete(int sic, const char *password)
         ok = !wpa_ok("SET_NETWORK %d key_mgmt SAE", nid) &&
              !wpa_ok("SET_NETWORK %d sae_password \"%s\"", nid, password) &&
              !wpa_ok("SET_NETWORK %d ieee80211w 2", nid);
-    } else if (ok) {                /* WPA, WPA2, WPA2/WPA3: il PSK va bene per tutte */
+    } else if (ok) {
         uint8_t k[32];
-        if (strlen(password) == 64) {           /* gia' una chiave esadecimale */
+        if (strlen(password) == 64) {
             memcpy(hex, password, 65);
         } else {
             psk_calcola(password, prova.ssid, (size_t)prova.len, k);
@@ -547,7 +500,7 @@ static void conferma_password()
     const char *errore;
     int sic = sicurezza(&prova);
     campo[campo_len] = '\0';
-    if (!campo[0] && prova.salvata >= 0) {      /* vuota: quella salvata */
+    if (!campo[0] && prova.salvata >= 0) {
         nascondi_pannello();
         prova_rete(prova.salvata, 0);
         return;
@@ -560,7 +513,7 @@ static void conferma_password()
         return;
     }
     int nid = nuova_rete(sic, campo);
-    nascondi_pannello();                         /* svuota anche la casella */
+    nascondi_pannello();
     if (nid < 0) {
         fallita("wpa_supplicant non accetta la configurazione");
         return;
@@ -606,10 +559,8 @@ static void scegli()
 
 static void cerca()
 {
-    wpa_ok("SCAN");                 /* OK, o FAIL-BUSY se ne sta gia' facendo una */
+    wpa_ok("SCAN");
 }
-
-/* --- tasti ------------------------------------------------------------ */
 
 void app_tasto(uint32_t k)
 {
@@ -628,7 +579,7 @@ void app_tasto(uint32_t k)
         break;
     case PASSWORD:
         if (errore_mostrato && ((k >= 32 && k <= 126) || k == TASTO_CANCELLA)) {
-            pan_testo = QString::fromUtf8(suggerimento);    /* si riscrive: via l'errore */
+            pan_testo = QString::fromUtf8(suggerimento);
             pan_colore = BIANCO;
             errore_mostrato = 0;
         }
@@ -667,8 +618,6 @@ void app_tasto(uint32_t k)
         break;
     }
 }
-
-/* --- eventi ----------------------------------------------------------- */
 
 static int numero_dopo(const char *s, const char *chiave)
 {
@@ -728,8 +677,6 @@ int app_fd_indirizzo()
     return ind_fd();
 }
 
-/* --- disegno ---------------------------------------------------------- */
-
 static QString famiglia = QStringLiteral("Roboto");
 
 static QFont font(int px, bool medio = false)
@@ -745,7 +692,6 @@ static QColor c(QRgb x)
     return QColor::fromRgb(x);
 }
 
-/* il simbolo del WiFi: un punto e tre archi */
 static void simbolo_wifi(QPainter &p, int x, int y, int lato, QRgb colore)
 {
     p.save();
@@ -762,7 +708,6 @@ static void simbolo_wifi(QPainter &p, int x, int y, int lato, QRgb colore)
     p.restore();
 }
 
-/* il segno di spunta davanti alla rete attuale */
 static void spunta(QPainter &p, int x, int y, QRgb colore)
 {
     p.save();
@@ -778,7 +723,6 @@ static void riga_rete(QPainter &p, int i, int x, int y, int w)
     const QFont f = font(16);
     const QFontMetrics fm(f);
     if (i == scelta) {
-        /* la scelta; piu' spenta mentre il pannello e' sopra */
         p.save();
         p.setRenderHint(QPainter::Antialiasing);
         p.setPen(Qt::NoPen);
@@ -787,7 +731,6 @@ static void riga_rete(QPainter &p, int i, int x, int y, int w)
         p.restore();
     }
 
-    /* quattro tacche di segnale */
     int accese = (qualita(r->segnale) + 24) / 25;
     for (int b = 0; b < 4; b++)
         p.fillRect(x + 10 + b * 7, y + 10 + 15 - 5 * b, 4, 5 + 5 * b, c(b < accese ? BIANCO : SPENTO));
@@ -851,14 +794,12 @@ static void pannello(QPainter &p, int w, int h)
         p.setBrush(c(SFONDO));
         p.drawRoundedRect(QRectF(px + pad + 1, y + 1, iw - 2, hc - 2), 6, 6);
         p.restore();
-        /* la password a pallini, o in chiaro con Tab; il cursore e' fisso
-         * (un lampeggio sveglierebbe il programma due volte al secondo) */
         campo[campo_len] = '\0';
         const QString t = password_nascosta ? QString(campo_len, QChar(0x2022)) : QString::fromLatin1(campo);
         const int spazio = iw - 24, lt = mn.horizontalAdvance(t);
         int xt = px + pad + 12;
         if (lt > spazio)
-            xt -= lt - spazio;          /* si vede la fine, dove si scrive */
+            xt -= lt - spazio;
         p.save();
         p.setClipRect(px + pad + 4, y, iw - 8, hc);
         p.setPen(c(BIANCO));
@@ -877,7 +818,6 @@ void app_disegna(QPainter &p, int w, int h)
     const int pad = 12;
     p.fillRect(0, 0, w, h, c(SFONDO));
 
-    /* la barra: titolo a sinistra, stato a destra */
     const QFont ft = font(28, true), fn = font(16);
     const QFontMetrics mt(ft), mn(fn);
     const int hb = mt.height();
@@ -892,13 +832,11 @@ void app_disegna(QPainter &p, int w, int h)
     p.drawText(QRect(w - pad - ls, pad, ls, hb), Qt::AlignRight | Qt::AlignVCenter,
                mn.elidedText(testo_stato, Qt::ElideRight, ls));
 
-    /* l'aiuto in basso */
     const int ya = h - pad - mn.height();
     p.setPen(c(GRIGIO));
     p.drawText(QRect(pad, ya, w - 2 * pad, mn.height()), Qt::AlignHCenter | Qt::AlignTop,
                QStringLiteral("Su/Giu: scegli    Invio: collega    R: cerca di nuovo    Esc: esci"));
 
-    /* l'elenco, che scorre per tenere visibile la rete scelta */
     const int y0 = pad + hb + 8, y1 = ya - 8, passo = 44;
     const int visibili = std::max(1, (y1 - y0 + 4) / passo);
     if (n_reti == 0 && stato != BLOCCATO) {
@@ -918,8 +856,6 @@ void app_disegna(QPainter &p, int w, int h)
     if (pan_visibile)
         pannello(p, w, h);
 }
-
-/* --- inizio e fine ---------------------------------------------------- */
 
 static void bloccato(const QString &testo)
 {

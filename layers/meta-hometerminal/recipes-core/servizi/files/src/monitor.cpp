@@ -1,19 +1,6 @@
-/*
- * monitor - il monitor della rete di casa, dalla scrivania:
- *
- *   Dispositivi    chi c'e' sulla rete (dall'archivio di monitord):
- *                  nome, produttore, indirizzo, MAC, quando e' stato
- *                  visto, i nuovi in evidenza
- *   Traffico       eth0 e WiFi della scheda: adesso (da /proc/net/dev,
- *                  ogni secondo finche' la scheda e' aperta), oggi, questo
- *                  mese e gli ultimi 30 giorni (dal database di vnStat)
- *   Impostazioni   monitor acceso o spento, interfaccia, ogni quanto
- *
- * Le impostazioni vanno in /etc/servizi/monitor.conf (lo script
- * applica accende, spegne o riavvia monitord); l'archivio e lo
- * stato del demone si guardano con inotify. "Scansiona adesso" e
- * "Segna come visti" sono richieste al demone (/run/monitor).
- */
+/* Network monitor window: devices from monitord (new ones highlighted)
+ * and traffic from vnStat. */
+
 #include <QFile>
 #include <QFontMetrics>
 #include <QTimer>
@@ -30,11 +17,11 @@ static const char *const INTERFACCE[] = { "eth0", "wlan0" };
 static const int INTERVALLI[] = { 1, 5, 15, 60 };
 
 struct Traffico {
-    quint64 rx = 0, tx = 0;             /* contatori di adesso */
-    double vrx = 0, vtx = 0;            /* byte al secondo */
+    quint64 rx = 0, tx = 0;
+    double vrx = 0, vtx = 0;
     quint64 oggi_rx = 0, oggi_tx = 0, mese_rx = 0, mese_tx = 0;
-    QVector<QPair<QString, quint64>> giorni;     /* data, rx + tx; dal piu' vecchio */
-    bool storia = false;                /* vnStat conosce l'interfaccia */
+    QVector<QPair<QString, quint64>> giorni;
+    bool storia = false;
 };
 
 class Monitor : public Pannello {
@@ -110,7 +97,6 @@ public:
     }
 
 private:
-    /* --- dispositivi ---------------------------------------------- */
 
     void dispositivi(QPainter &p, int w, int h)
     {
@@ -145,7 +131,6 @@ private:
                       e.isEmpty() ? C_GRIGIO : C_ROSSO);
         }, NORMALE, acceso_salvato());
 
-        /* la tabella */
         const int x_nome = 40, x_ip = 330, x_mac = 470, x_visto = 640, y0 = 138, passo = 28;
         const QFont &fi = pfont('R', 13);
         scrivi(p, QRect(x_nome, y0, 280, 22), T("Dispositivo"), fi, C_GRIGIO);
@@ -196,8 +181,6 @@ private:
         update();
     }
 
-    /* --- traffico --------------------------------------------------- */
-
     void contatori()
     {
         QFile f(percorso("/proc/net/dev"));
@@ -236,7 +219,6 @@ private:
         return (qint64)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
     }
 
-    /* vnStat: oggi, questo mese, gli ultimi 30 giorni */
     void storia()
     {
         sqlite3 *db = nullptr;
@@ -321,7 +303,6 @@ private:
             scrivi(p, QRect(x + lw / 2, r.y() + 110, lw / 2, 22),
                    t.storia ? T("↓ %1 ↑ %2").arg(byte_leggibili((double)t.mese_rx), byte_leggibili((double)t.mese_tx)) : nd,
                    pfont('M', 14), C_BIANCO);
-            /* gli ultimi 30 giorni */
             const QRect g(x, r.y() + 146, lw, r.bottom() - 30 - (r.y() + 146));
             scrivi(p, QRect(x, g.bottom() + 6, lw, 18),
                    t.storia ? T("ultimi %1 giorni (vnStat)").arg(t.giorni.size()) : T("vnStat non ha ancora dati"),
@@ -340,8 +321,6 @@ private:
             }
         }
     }
-
-    /* --- impostazioni ----------------------------------------------- */
 
     void impostazioni(QPainter &p, int w, int h)
     {

@@ -1,17 +1,6 @@
-/*
- * reti - scegliere la rete WiFi da una finestra della scrivania
- * (Weston, modalita' PC): elenco delle reti, password, collegamento.
- * La logica e il disegno sono in app.cpp; qui la finestra Wayland (Qt6,
- * buffer in memoria condivisa, niente GL) e gli eventi.
- *
- * Tutto nel ciclo degli eventi di Qt, senza attese attive: Wayland
- * (tastiera, ridisegno), gli eventi di wpa_supplicant e le notifiche
- * netlink sugli indirizzi arrivano da tre socket; a finestra ferma il
- * programma dorme. Il cursore della casella non lampeggia apposta.
- *
- * Si lancia dalla scrivania: "reti" in un terminale. Serve il
- * gruppo netdev per parlare con wpa_supplicant (utente).
- */
+/* reti: the Wayland window and the supplicant socket in Qt's event loop
+ * (QSocketNotifier, no polling). */
+
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QRasterWindow>
@@ -47,7 +36,6 @@ protected:
         case Qt::Key_Tab:
         case Qt::Key_Backtab: k = TASTO_TAB; break;
         default:
-            /* il carattere con la tastiera italiana di Weston */
             if (e->text().size() == 1 && e->text()[0].unicode() >= 32 && e->text()[0].unicode() < 127)
                 k = e->text()[0].unicode();
         }
@@ -78,11 +66,8 @@ int main(int argc, char **argv)
         return 1;
     }
     qputenv("QT_QPA_PLATFORM", "wayland");
-    /* niente barra del titolo disegnata da Qt: Weston non ne mette, e la
-     * finestra e' massimizzata e si usa da tastiera */
     qputenv("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1");
 
-    /* SIGINT e SIGTERM dal signalfd, bloccati prima dei thread di Qt */
     sigset_t s;
     sigemptyset(&s);
     sigaddset(&s, SIGINT);

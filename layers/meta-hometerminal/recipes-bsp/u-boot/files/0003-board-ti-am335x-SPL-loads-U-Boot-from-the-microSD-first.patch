@@ -26,23 +26,11 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
 diff --git a/board/ti/am335x/board.c b/board/ti/am335x/board.c
 --- a/board/ti/am335x/board.c
 +++ b/board/ti/am335x/board.c
-@@ -267,6 +267,32 @@
+@@ -267,6 +267,20 @@
  }
  #endif
  
 +#ifdef CONFIG_XPL_BUILD
-+/*
-+ * HomeTerminal: partiti dalla eMMC, U-Boot si carica prima dalla microSD.
-+ * Senza S2 la ROM legge sempre l'MLO della eMMC, se c'e'; da qui in poi
-+ * pero' una microSD con il suo u-boot.img (il flasher, o un'altra
-+ * immagine) parte tutta da se': U-Boot, ambiente, chiave e kernel suoi.
-+ * Cosi' una scheda gia' scritta si riscrive infilando la microSD del
-+ * flasher, senza pulsante. Una microSD senza U-Boot (o nessuna) fa
-+ * fallire il caricamento e si passa alla eMMC: per questo le immagini
-+ * senza intestazione (SPL_RAW_IMAGE_SUPPORT) sono spente, se no MLO
-+ * eseguirebbe come U-Boot i dati di una microSD qualunque.
-+ * Partiti da altro (microSD con S2, seriale, USB): come prima.
-+ */
 +void board_boot_order(u32 *spl_boot_list)
 +{
 +	u32 dev = spl_boot_device();

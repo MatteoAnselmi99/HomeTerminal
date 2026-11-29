@@ -1,3 +1,5 @@
+# Rootfs growth on first boot. Every tool is named: util-linux is split
+# per program and NO_RECOMMENDATIONS drops whatever is not listed.
 SUMMARY = "HomeTerminal - allarga il rootfs a tutta la memoria al primo avvio"
 DESCRIPTION = "Il .wic ha un rootfs grande quanto il suo contenuto. Al \
 primo avvio questo servizio porta la partizione e il suo ext4 fino alla \
@@ -28,10 +30,6 @@ SYSTEMD_SERVICE:${PN} = "grow-rootfs.service"
 
 FILES:${PN} = "${libexecdir}/grow-rootfs ${systemd_system_unitdir}"
 
-# Ogni programma usato dallo script, nominato: util-linux e' diviso in
-# un pacchetto per programma, e NO_RECOMMENDATIONS nell'immagine non ne
-# porta nessuno da solo. Se ne mancasse uno lo script fallirebbe sulla
-# scheda, al primo avvio, senza che la build se ne accorga.
 RDEPENDS:${PN} = " \
     util-linux-findmnt \
     util-linux-sfdisk \

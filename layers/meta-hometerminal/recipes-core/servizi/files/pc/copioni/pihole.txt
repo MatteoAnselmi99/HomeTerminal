@@ -1,5 +1,4 @@
-# Pi-hole: statistiche dall'API (con la password: login), blocco,
-# liste, impostazioni
+# PC test of the Pi-hole window: API stats (login), blocking, lists, settings.
 attendi 800
 foto acceso
 premi pausa5

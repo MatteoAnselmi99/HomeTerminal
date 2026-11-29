@@ -1,3 +1,5 @@
+# Station modes: one systemd target per mode, the services of the display
+# programs, the menu as default target, udev rules and the modalita command.
 SUMMARY = "HomeTerminal - le modalita' della stazione e il menu all'avvio"
 DESCRIPTION = "Un target systemd per modalita' (menu, meteo, giochi, pc), una \
 alla volta; il menu sul display all'avvio; il login sul display solo \
@@ -25,11 +27,8 @@ SRC_URI = " \
 "
 S = "${UNPACKDIR}"
 
-# l'utente che fa girare menu, meteo e giochi (gruppi video e input)
 HOMETERMINAL_UTENTE ?= "utente"
 
-# Si abilita solo il menu: e' la modalita' con cui parte la scheda. Le
-# altre si avviano dal menu (dopo) o con "modalita".
 SYSTEMD_SERVICE:${PN} = "menu.target"
 
 do_install() {
@@ -52,7 +51,6 @@ do_install() {
         ${D}${systemd_unitdir}/system-preset/10-custom.preset
     install -D -m 0644 ${UNPACKDIR}/70-drm.rules \
         ${D}${nonarch_base_libdir}/udev/rules.d/70-drm.rules
-    # solo tastiera: i mouse non arrivano a libinput (Weston, Qt)
     install -m 0644 ${UNPACKDIR}/71-niente-mouse.rules \
         ${D}${nonarch_base_libdir}/udev/rules.d/
 }
@@ -66,11 +64,4 @@ FILES:${PN} += " \
     ${nonarch_base_libdir}/udev/rules.d \
 "
 
-# NO_RECOMMENDATIONS nell'immagine: tutto esplicito.
-#   meteo   i programmi menu e meteo
-#   giochi  i giochi (giochi: la scelta e i quattro giochi)
-#   pc-grafica  la scrivania della modalita' PC (Weston)
-#   utente  l'utente che li fa girare
-#   procps         pkill (chiude cio' che resta su tty1)
-#   bash, sudo     il comando modalita
 RDEPENDS:${PN} = "meteo giochi pc-grafica utente procps bash sudo systemd"

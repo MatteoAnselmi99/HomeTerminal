@@ -1,19 +1,5 @@
-/*
- * meteo-imposta - prova sul PC: la stessa logica e lo stesso
- * disegno della finestra (imposta.cpp), con lo schermo in memoria (Qt
- * "offscreen", niente Wayland) e la rete finta: le risposte vengono da
- * file. Un copione preme i tasti (solo tastiera), salva uno screenshot
- * per passo e controlla il file scritto e la cache del meteo.
- *
- *   meteo-imposta-pc <cartella png> <cartella dati> <risorse> [font]
- *
- * Nella cartella dati: previsioni.json e aria.json (la citta' di
- * partenza, gia' nella cache del meteo), luoghi.json (la risposta della
- * ricerca), previsioni-2.json e aria-2.json (il primo luogo trovato).
- * HOME la sceglie chi lancia la prova (pc/prova-sul-pc): li' finiscono
- * ~/.config/meteo.conf e la cache. E' il binario per la scheda
- * (ARM): si lancia con qemu-arm.
- */
+/* PC test of meteo-imposta: offscreen, fake network, screenshots. */
+
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
@@ -85,7 +71,6 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
     ui_inizia(argv[3], argc > 4 ? argv[4] : nullptr);
 
-    /* la cache del meteo, della citta' di partenza (Roma) */
     const QByteArray cache = meteo_cartella_cache().toLocal8Bit();
     conf_scrivi_file((cache + "/previsioni.json").constData(), leggi("previsioni.json").constData(),
                      (size_t)leggi("previsioni.json").size());
@@ -110,7 +95,6 @@ int main(int argc, char **argv)
     controlla(scaricati == 0, "all'inizio l'anteprima viene dalla cache (stesso luogo)");
     controlla(!i.modificata(), "all'inizio niente da salvare");
 
-    /* la citta': si scrive, Invio cerca, Invio sceglie il primo */
     premi(E_CAMPO);
     scrivi("bologna");
     foto("scritto");
@@ -125,11 +109,10 @@ int main(int argc, char **argv)
               "scaricate le previsioni di Bologna per l'anteprima");
     foto("bologna");
 
-    /* i dati: due con il fuoco e Spazio, uno con le frecce */
-    premi(E_DATO + DATO_ORE);               /* via le prossime ore */
-    premi(E_DATO + DATO_POLLINI);           /* via i pollini */
-    imp->tasto(TASTO_SINISTRA, QString());  /* colonna di sinistra: pressione */
-    imp->tasto(TASTO_GIU, QString());       /* pioggia */
+    premi(E_DATO + DATO_ORE);
+    premi(E_DATO + DATO_POLLINI);
+    imp->tasto(TASTO_SINISTRA, QString());
+    imp->tasto(TASTO_GIU, QString());
     imp->tasto(TASTO_SPAZIO, QStringLiteral(" "));
     const unsigned attesi = (DATI_PREDEFINITI & ~(1u << DATO_ORE) & ~(1u << DATO_POLLINI)) | (1u << DATO_PIOGGIA);
     controlla(i.configurazione().dati == attesi, "caselle: ore e pollini tolti, pioggia aggiunta");
@@ -139,7 +122,6 @@ int main(int argc, char **argv)
     controlla(!strcmp(i.configurazione().tema, "acqua"), "tema dopo prato: acqua");
     foto("tema");
 
-    /* Esc con modifiche: avvisa e resta; Ctrl+S salva */
     imp->tasto(TASTO_ESC, QString());
     controlla(chiusa == 0 && i.stato().contains(QStringLiteral("non salvate")), "Esc con modifiche avvisa");
     foto("avviso");

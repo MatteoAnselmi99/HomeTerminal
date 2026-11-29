@@ -1,4 +1,4 @@
-# File server: accendere, cambiare nome e permessi, salvare
+# PC test of the File server window: switch on, rename, permissions, save.
 foto spento
 premi acceso
 contiene /etc/servizi/fileserver.conf acceso = si
@@ -14,7 +14,6 @@ tasto Cancella
 tasto Cancella
 tasto Cancella
 tasto Cancella
-# lo spazio non e' ammesso: resta fuori
 scrivi foto video
 premi scrittura
 foto modificato

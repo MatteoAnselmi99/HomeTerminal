@@ -1,14 +1,6 @@
-/*
- * file-server - il file server aperto della stazione, dalla
- * scrivania: accende e spegne la condivisione Samba di /srv/condivisa,
- * senza password, e ne sceglie il nome e se si puo' scrivere.
- *
- * Salva /etc/servizi/fileserver.conf; lo script applica (root,
- * lanciato da applica@fileserver.path) scrive smb.conf, accende o
- * spegne smbd e dice com'e' andata in /run/servizi/fileserver.stato,
- * che qui si guarda con inotify. L'interruttore salva subito; il resto
- * con Salva (o Ctrl+S).
- */
+/* File server window: on/off, share name, write permission; saves
+ * /etc/servizi/fileserver.conf. */
+
 #include <QDir>
 #include <sys/statvfs.h>
 
@@ -37,7 +29,6 @@ public:
                          salva();
                      });
 
-        /* gli indirizzi da usare */
         y += 50;
         const QString ip = indirizzo("eth0"), n = nome_.isEmpty() ? T("condivisa") : nome_;
         riquadro(p, QRect(16, y, w - 32, 70), C_PANNELLO, 8);
@@ -50,14 +41,12 @@ public:
         scrivi(p, QRect(30 + mezza, y + 30, mezza - 30, 28), ip.isEmpty() ? QString() : T("smb://%1/%2").arg(ip, n),
                pfont('M', 18), acceso_ ? C_BIANCO : C_SEGNAPOSTO);
 
-        /* nome e permessi */
         y += 86;
         scrivi(p, QRect(16, y, 300, 20), T("Nome della condivisione"), pfont('R', 14), C_GRIGIO);
         campo(p, T("nome"), QRect(16, y + 22, 300, 36), &nome_, T("condivisa"), [this] { salva(); }, 24, LETTERE);
         casella(p, T("scrittura"), QRect(340, y + 22, w - 356, 36), T("Chi entra può anche scrivere e cancellare"),
                 scrittura_, [this](bool v) { scrittura_ = v; });
 
-        /* la cartella */
         y += 72;
         struct statvfs s;
         QString spazio;
@@ -70,7 +59,6 @@ public:
                T("Cartella /srv/condivisa sulla eMMC%1 · %2 elementi").arg(spazio).arg(elementi), pfont('R', 14),
                C_GRIGIO);
 
-        /* le avvertenze */
         y += 30;
         testo_a_capo(p, QRect(16, y, w - 32, h - y - 60),
                      T("Senza password: chiunque sia sulla rete di casa vede i file, e se lo permetti li cambia. "

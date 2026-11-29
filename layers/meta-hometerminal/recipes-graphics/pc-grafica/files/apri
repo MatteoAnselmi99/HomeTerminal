@@ -1,15 +1,6 @@
 #!/bin/sh
-# apri <cosa> - quello che lanciano le icone della scrivania e il
-# pannello (weston.ini): un terminale foot massimizzato, con una shell di
-# login (legge /etc/profile: lingua, alias come "menu" e "wifi", editor)
-# e dentro il programma. Chiuso il programma, si chiude la finestra.
-#
-#   terminale   la shell
-#   file        ranger
-#   editor      nvim
-#   sistema     htop
-#   menu        torna al menu delle modalita' (modalita menu, con sudo:
-#               chiede la password di utente)
+# apri <what>: what the desktop icons launch, a maximized foot with a login
+# shell running ranger, nvim, htop or the mode menu.
 
 case "$1" in
     file) cmd=ranger ;;

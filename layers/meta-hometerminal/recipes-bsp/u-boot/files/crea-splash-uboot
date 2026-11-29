@@ -1,24 +1,7 @@
 #!/usr/bin/env python3
-# crea-splash-uboot - l'immagine che U-Boot mette sul display (patch 0001,
-# board/ti/am335x/hometerminal_splash.c): sfondo nero e, al centro, la
-# scritta bianca "HomeTerminal Boot 1.0" (40 px, DejaVu Sans Bold).
-#
-# Produce:
-#   hometerminal_splash.rgb565.gz  800x480 RGB565 little-endian grezzo (cio'
-#                            che l'uscita LCD legge dalla memoria), gzip;
-#                            U-Boot lo decomprime nel framebuffer
-#   hometerminal-boot.png    la stessa immagine in PNG, per guardarla
-#
-# - Il Raystar RFF700G e' 16:9 fisico con pixel non quadrati (0,193 x
-#   0,179 mm): la scritta e' stretta in larghezza di quel rapporto, cosi'
-#   a schermo non appare allargata (come in crea-splash di psplash).
-# - RGB565 con il retino ordinato di crea-risorse (meteo): i grigi dei
-#   bordi delle lettere restano colori esatti a 16 bit.
-#
-# Si lancia sul PC di build, da questa cartella (serve Pillow):
-#   ./crea-splash-uboot
-# e i file vanno nel layer; la build non usa Pillow. Bitbake ricostruisce
-# U-Boot da se' quando cambia hometerminal_splash.rgb565.gz (e' in SRC_URI).
+# Generates the U-Boot splash: black, "HomeTerminal Boot 1.0" in white, narrowed
+# for the Raystar's non-square pixels; raw RGB565 + gzip and a PNG preview.
+# Run on the build PC (needs Pillow); the build itself does not.
 
 import gzip
 import importlib.machinery
@@ -33,11 +16,10 @@ LAYER = QUI.parents[2]
 LARGHEZZA, ALTEZZA = 800, 480
 PIXEL_W_MM, PIXEL_H_MM = 0.193, 0.179
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-SOVRA = 4                    # disegno a 4x e riduco: bordi morbidi
+SOVRA = 4
 TESTO = "HomeTerminal Boot 1.0"
-TESTO_PX = 40                # dimensione del carattere, in pixel
+TESTO_PX = 40
 
-# il retino RGB565 dei fondi del meteo
 _r = LAYER / "recipes-meteo/meteo/files/risorse/crea-risorse"
 _l = importlib.machinery.SourceFileLoader("crea_risorse", str(_r))
 _s = importlib.util.spec_from_loader("crea_risorse", _l)
@@ -46,7 +28,6 @@ _l.exec_module(cr)
 
 
 def scritta(base, testo, px):
-    """Bianca, stretta in larghezza del rapporto dei pixel, al centro."""
     font = ImageFont.truetype(FONT, px * SOVRA)
     misura = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     x0, y0, x1, y1 = misura.textbbox((0, 0), testo, font=font)

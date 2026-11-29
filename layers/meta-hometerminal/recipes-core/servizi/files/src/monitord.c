@@ -1,28 +1,6 @@
-/*
- * monitord - il monitor di rete di servizi: chi c'e' sulla
- * rete di casa.
- *
- * Ogni "intervallo" minuti (/etc/servizi/monitor.conf) chiede a
- * tutti gli indirizzi della rete dell'interfaccia scelta (eth0 o wlan0)
- * "chi ha questo indirizzo?" (ARP, da un socket AF_PACKET: serve
- * CAP_NET_RAW, che da' il servizio) e raccoglie per 3 secondi le
- * risposte, e anche le richieste ARP degli altri. Chi risponde e'
- * presente. Chi non era mai stato visto e' nuovo: una riga nel journal e
- * il segno "nuovo" per l'applicazione Monitor, finche' non lo si segna
- * come visto. La prima scansione fa da punto di partenza: li' nessuno e'
- * nuovo.
- *
- *   /var/lib/monitor/dispositivi  uno per riga, separati da tab:
- *        mac ip primo ultimo presente nuovo nome
- *   /run/monitor/stato            com'e' andata l'ultima scansione
- *   /run/monitor/richiesta        dall'applicazione: "scansiona"
- *                                        o "visti"; si legge e si toglie
- *
- * Solo syscall: socket, ioctl, sendto, recvfrom, timerfd, signalfd,
- * inotify, poll; niente thread. I nomi vengono dal DNS inverso
- * (getnameinfo, cioe' il router o systemd-resolved), per i dispositivi
- * che non ne hanno ancora uno, al massimo 16 per scansione.
- */
+/* monitord: ARP scans of the local network on an AF_PACKET socket, no
+ * external tools; writes the device list read by the Monitor window. */
+
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>
@@ -52,13 +30,13 @@
 #include <unistd.h>
 
 #define MAX_DISP        1024
-#define MAX_HOST        1024    /* reti piu' grandi di /22: solo la /24 della scheda */
-#define ATTESA_MS       3000    /* risposte dopo l'ultima richiesta */
+#define MAX_HOST        1024
+#define ATTESA_MS       3000
 #define NOMI_PER_GIRO   16
 
 struct disp {
     uint8_t mac[6];
-    uint32_t ip;                /* in ordine di rete */
+    uint32_t ip;
     long long primo, ultimo;
     int presente, nuovo;
     char nome[64];
@@ -66,17 +44,15 @@ struct disp {
 
 static struct disp disp[MAX_DISP];
 static int n_disp;
-static int partenza = 1;        /* nessun archivio: la prima scansione e' la base */
+static int partenza = 1;
 static char radice[256];
 static char interfaccia[IFNAMSIZ] = "eth0";
-static int intervallo = 5;      /* minuti */
+static int intervallo = 5;
 
 static void percorso(char *b, size_t n, const char *p)
 {
     snprintf(b, n, "%s%s", radice, p);
 }
-
-/* --- configurazione -------------------------------------------------- */
 
 static char *pulisci(char *s)
 {
@@ -113,8 +89,6 @@ static void leggi_conf(void)
     }
     fclose(c);
 }
-
-/* --- archivio -------------------------------------------------------- */
 
 static int mac_da_testo(const char *s, uint8_t *m)
 {
@@ -156,7 +130,6 @@ static void leggi_archivio(void)
     fclose(a);
 }
 
-/* scritto accanto e poi rinominato: l'applicazione non legge mai mezzo file */
 static int scrivi_file(const char *rel, const char *dati, size_t n)
 {
     char f[512], t[520];
@@ -212,8 +185,6 @@ static void scrivi_stato(long long quando, long durata_ms, int presenti, const c
     scrivi_file("/run/monitor/stato", b, (size_t)n);
 }
 
-/* --- scansione ------------------------------------------------------- */
-
 static long long adesso_ms(void)
 {
     struct timespec t;
@@ -231,7 +202,6 @@ static struct disp *trova(const uint8_t *mac)
 
 static void visto(const uint8_t *mac, uint32_t ip, long long ora)
 {
-    /* niente indirizzi vuoti, multicast o broadcast */
     static const uint8_t zero[6];
     if (!memcmp(mac, zero, 6) || (mac[0] & 1) || ip == 0)
         return;
@@ -256,7 +226,6 @@ static void visto(const uint8_t *mac, uint32_t ip, long long ora)
     d->presente = 1;
 }
 
-/* un pacchetto ARP ricevuto: il mittente e' presente */
 static void ricevi(int s, uint32_t rete, uint32_t maschera, long long ora)
 {
     struct ether_arp a;
@@ -282,13 +251,12 @@ static void nomi(void)
         char h[NI_MAXHOST];
         fatti++;
         if (getnameinfo((struct sockaddr *)&sa, sizeof(sa), h, sizeof(h), NULL, 0, NI_NAMEREQD) == 0) {
-            /* niente tab ne' a capo nell'archivio */
             for (char *c = h; *c; c++)
                 if (*c == '\t' || *c == '\n')
                     *c = ' ';
             snprintf(d->nome, sizeof(d->nome), "%.63s", h);
         } else {
-            snprintf(d->nome, sizeof(d->nome), "-");     /* provato, nessun nome */
+            snprintf(d->nome, sizeof(d->nome), "-");
         }
     }
 }
@@ -327,7 +295,6 @@ static void scansiona(void)
     maschera = ((struct sockaddr_in *)&ifr.ifr_netmask)->sin_addr.s_addr;
     close(u);
 
-    /* reti troppo grandi: solo la /24 della scheda */
     if (ntohl(~maschera) + 1 > MAX_HOST)
         maschera = htonl(0xffffff00);
     const uint32_t rete = mio_ip & maschera, primo = ntohl(rete) + 1, ultimo = ntohl(rete | ~maschera) - 1;
@@ -365,8 +332,6 @@ static void scansiona(void)
     memcpy(q.arp_sha, mio_mac, 6);
     memcpy(q.arp_spa, &mio_ip, 4);
 
-    /* le richieste a gruppi di 8, leggendo le risposte fra un gruppo e
-     * l'altro (16 ms): circa mezzo secondo per una /24 */
     struct pollfd p = { .fd = s, .events = POLLIN };
     for (uint32_t h = primo; h <= ultimo; h++) {
         const uint32_t ip = htonl(h);
@@ -391,8 +356,6 @@ static void scansiona(void)
     scrivi_stato(ora, (long)(adesso_ms() - inizio), presenti, rete_s, NULL);
     printf("monitord: %s, %d dispositivi presenti su %d visti\n", rete_s, presenti, n_disp);
 }
-
-/* --- richieste dell'applicazione -------------------------------------- */
 
 static void richiesta(void)
 {

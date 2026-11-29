@@ -1,20 +1,11 @@
-# La stazione giochi sul display: giochi, la scelta del gioco e i
-# giochi (DRM ed evdev).
+# The game station on the display (giochi).
 [Unit]
 Description=HomeTerminal: giochi sul display
 After=splash.service systemd-user-sessions.service
 After=getty@tty1.service pc-grafica.service
-# la scheda video con i permessi gia' dati da udev (70-drm.rules):
-# all'avvio udev e' indietro e /dev/dri/card0 e' ancora solo di root
 Requires=dev-dri-card0.device
 After=dev-dri-card0.device
-# fermare il target (Conflicts= di un'altra modalita', "modalita <nome>")
-# ferma anche il programma: BindsTo= del target agisce solo nell'altro
-# verso, e il programma restava acceso con la scheda video in mano
 PartOf=giochi.target
-# un programma del display alla volta: chi esce rilascia la scheda video
-# prima che parta questo (un ordine qualsiasi fra due unita' mette lo
-# stop prima dello start; sempre nello stesso verso, per non fare cicli)
 After=menu.service meteo.service
 
 [Service]
@@ -27,6 +18,5 @@ TTYReset=yes
 StandardInput=tty
 StandardOutput=journal
 StandardError=journal
-# Esc dalla scelta del gioco: uscita 10, "torna al menu"
 SuccessExitStatus=10
 ExecStopPost=+@LIBEXEC@/dopo giochi

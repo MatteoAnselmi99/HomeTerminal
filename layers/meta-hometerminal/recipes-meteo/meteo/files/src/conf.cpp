@@ -1,7 +1,6 @@
-/*
- * meteo - lettura e scrittura della configurazione (vedi conf.h).
- * Solo syscall per scrivere: open, write, fsync, rename.
- */
+/* Settings: /etc/meteo.conf, then ~/.config/meteo.conf key by key.
+ * Numbers always use the C locale (decimal point) whatever LANG says. */
+
 #include <cctype>
 #include <cerrno>
 #include <clocale>
@@ -45,8 +44,6 @@ void conf_predefinita(conf_t *c)
     c->dati = DATI_PREDEFINITI;
 }
 
-/* La lingua "C" per i numeri, solo in questo thread e solo finche'
- * serve (uselocale): punto decimale qualunque sia LANG. */
 class NumeriC {
 public:
     NumeriC()
@@ -74,7 +71,6 @@ static char *pulisci(char *s)
     return s;
 }
 
-/* "ore giorni, vento" -> bit; i nomi sconosciuti si saltano */
 static unsigned leggi_dati(char *v)
 {
     unsigned d = 0;
@@ -138,7 +134,6 @@ void conf_carica(conf_t *c, const char *file)
     conf_leggi(c, conf_utente());
 }
 
-/* mkdir -p della cartella di file */
 static int crea_cartella(const char *file)
 {
     char d[512];

@@ -8,6 +8,10 @@ related: [02-build-e-layer/context.md, 06-filesystem/changelog.md]
 # Changelog — 02-build-e-layer
 
 ## 2026-11-29
+- Tutti i commenti del layer e di `build/` riscritti in inglese, al massimo
+  3 per file e di 3 righe; tolte le docstring degli script Python e i
+  commenti dentro i file generati da `applica`. Patch: tolti i commenti
+  nelle righe aggiunte, conteggi dei blocchi ricalcolati.
 - Layer rinominato `meta-hometerminal`; distro `hometerminal`
   (`conf/distro/hometerminal.conf`), macchina `beaglebone-hometerminal`,
   immagini `hometerminal-image.bb` e `hometerminal-flasher.bb`,

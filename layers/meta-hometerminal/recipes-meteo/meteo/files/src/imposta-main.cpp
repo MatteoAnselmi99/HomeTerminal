@@ -1,21 +1,5 @@
-/*
- * meteo-imposta - le impostazioni della dashboard meteo dalla
- * scrivania (Weston, modalita' PC): la finestra Wayland (Qt6, QtGui,
- * buffer in memoria condivisa, niente GL), solo tastiera, e la rete.
- * Logica e disegno in imposta.cpp.
- *
- * La rete, tutta nel ciclo degli eventi (QNetworkAccessManager, nessun
- * thread nostro):
- *   geocoding-api.open-meteo.com   i luoghi con quel nome (italiano)
- *   api.open-meteo.com e aria      le previsioni per l'anteprima, con
- *                                  la stessa Rete del meteo, senza cache
- * A finestra ferma il programma dorme: niente timer, il cursore della
- * casella non lampeggia apposta.
- *
- * Si apre dall'icona "Meteo" della scrivania. Salva
- * ~/.config/meteo.conf (conf_utente()); il meteo lo legge quando
- * parte. Con -c un altro file.
- */
+/* meteo-imposta: the weather settings window of the desktop (Wayland). */
+
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QNetworkAccessManager>
@@ -66,7 +50,6 @@ protected:
                 k = TASTO_SALVA;
             break;
         }
-        /* il testo con la tastiera italiana di Weston (anche à è ì ò ù) */
         imp_.tasto(k, ctrl ? QString() : e->text());
     }
 
@@ -91,11 +74,8 @@ int main(int argc, char **argv)
         return 1;
     }
     qputenv("QT_QPA_PLATFORM", "wayland");
-    /* niente barra del titolo disegnata da Qt: la finestra e'
-     * massimizzata e ha il suo pulsante Chiudi */
     qputenv("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1");
 
-    /* SIGINT e SIGTERM dal signalfd, bloccati prima dei thread di Qt */
     sigset_t s;
     sigemptyset(&s);
     sigaddset(&s, SIGINT);
@@ -119,13 +99,10 @@ int main(int argc, char **argv)
     imp.ridisegna = [&f] { f.update(); };
     imp.chiudi = [] { QCoreApplication::quit(); };
 
-    /* la ricerca dei luoghi: una alla volta, l'ultima vince */
     QNetworkAccessManager nam;
     QNetworkReply *ricerca = nullptr;
     imp.cerca = [&](const QString &nome) {
         if (ricerca) {
-            /* prima si dimentica, poi si ferma: abort() chiama subito
-             * finished, che cosi' la riconosce come vecchia */
             QNetworkReply *vecchia = ricerca;
             ricerca = nullptr;
             vecchia->abort();
@@ -145,7 +122,7 @@ int main(int argc, char **argv)
         QObject::connect(r, &QNetworkReply::finished, [&imp, &ricerca, r] {
             r->deleteLater();
             if (ricerca != r)
-                return;             /* ne e' partita un'altra */
+                return;
             ricerca = nullptr;
             const int http = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             if (r->error() != QNetworkReply::NoError || http != 200) {
@@ -162,7 +139,6 @@ int main(int argc, char **argv)
         });
     };
 
-    /* le previsioni per l'anteprima: una Rete per luogo, la vecchia via */
     std::unique_ptr<Rete> rete;
     imp.scarica = [&](double lat, double lon) {
         rete.reset(new Rete(lat, lon, QString(), true));

@@ -1,6 +1,6 @@
-/*
- * meteo - display, segnali e finestra (vedi schermo.h).
- */
+/* The window on linuxfb (/dev/fb0). Qt's own signal handler exits with 1:
+ * it is disabled and SIGTERM comes through a signalfd, so stop exits with 0. */
+
 #include <QCoreApplication>
 #include <QImage>
 #include <QSocketNotifier>
@@ -20,7 +20,6 @@ int schermo_prepara(bool pc)
     if (pc) {
         qputenv("QT_QPA_PLATFORM", "offscreen");
     } else {
-        /* senza permessi Qt non lo direbbe bene: si chiuderebbe con abort */
         if (access(FRAMEBUFFER, R_OK | W_OK) != 0) {
             perror(FRAMEBUFFER);
             return -1;
@@ -28,14 +27,10 @@ int schermo_prepara(bool pc)
         if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
             qputenv("QT_QPA_PLATFORM", "linuxfb:fb=" FRAMEBUFFER);
         qputenv("QT_QPA_FB_HIDECURSOR", "1");
-        /* i segnali li gestisce schermo_segnali */
         qputenv("QT_QPA_NO_SIGNAL_HANDLER", "1");
-        /* tastiera italiana (per frecce, Invio ed Esc non cambia niente) */
         if (qEnvironmentVariableIsEmpty("XKB_DEFAULT_LAYOUT"))
             qputenv("XKB_DEFAULT_LAYOUT", "it");
     }
-    /* bloccati qui, prima che Qt crei i suoi thread (che li ereditano):
-     * arrivano solo dal signalfd */
     sigset_t s;
     sigemptyset(&s);
     sigaddset(&s, SIGINT);
@@ -76,6 +71,5 @@ bool Schermo::salva(const char *file)
         QPainter p(&img);
         disegna(p);
     }
-    /* come sul display: 16 bit */
     return img.convertToFormat(QImage::Format_RGB16).save(QString::fromLocal8Bit(file));
 }

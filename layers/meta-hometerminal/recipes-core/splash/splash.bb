@@ -1,3 +1,5 @@
+# When and for how long psplash shows (HOMETERMINAL_SPLASH_SECONDI, default 5).
+# psplash and getty both want tty1: this recipe owns the boot screen.
 SUMMARY = "HomeTerminal - schermata di avvio: psplash finche' il display non e' pronto"
 DESCRIPTION = "Avvia psplash all'inizio del boot, su un terminale virtuale \
 suo, lo tiene a schermo almeno HOMETERMINAL_SPLASH_SECONDI secondi e finche' \
@@ -15,9 +17,6 @@ SRC_URI = " \
 
 S = "${UNPACKDIR}"
 
-# Quanto resta a schermo l'immagine come minimo, in secondi (poi resta
-# finche' /dev/fb0 non e' pronto). Sovrascrivibile in
-# build/conf/local.conf.
 HOMETERMINAL_SPLASH_SECONDI ?= "5"
 
 do_install () {
@@ -35,7 +34,4 @@ SYSTEMD_SERVICE:${PN} = "splash.service"
 
 FILES:${PN} = "${libexecdir}/splash ${systemd_system_unitdir}"
 
-# psplash: l'immagine (bbappend in recipes-core/psplash). coreutils:
-# "sleep 0.1" (lo sleep di busybox potrebbe non accettare i decimali).
-# udev: "udevadm wait" per /dev/fb0.
 RDEPENDS:${PN} = "psplash coreutils udev"

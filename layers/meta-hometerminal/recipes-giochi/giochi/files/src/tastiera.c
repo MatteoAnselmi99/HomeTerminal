@@ -1,12 +1,5 @@
-/*
- * giochi - tastiera da evdev (vedi tastiera.h).
- *
- * Si aprono i /dev/input/event* che hanno il tasto spazio: sono le
- * tastiere (il pulsante POWER della scheda e simili non ce l'hanno). Non
- * si "afferrano" (EVIOCGRAB): la console intanto non legge i tasti perche'
- * vt.c le toglie la tastiera. Se non c'e' nessuna tastiera, o una sparisce,
- * si riprova ogni due secondi.
- */
+/* Keyboards through evdev, found with inotify on /dev/input (hot-plug). */
+
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -75,7 +68,7 @@ void tastiera_leggi(tasti_t *t)
         while ((r = read(fds[i], ev, sizeof(ev))) > 0) {
             for (size_t k = 0; k < (size_t)r / sizeof(ev[0]); k++) {
                 if (ev[k].type != EV_KEY || ev[k].value == 2)
-                    continue;           /* 2 = ripetizione automatica */
+                    continue;
                 int premuto = ev[k].value == 1;
                 switch (ev[k].code) {
                 case KEY_LEFT: sx = premuto; t->p_sinistra += premuto; break;
@@ -94,7 +87,7 @@ void tastiera_leggi(tasti_t *t)
             }
         }
         if (r < 0 && errno == ENODEV)
-            riapri = 1;             /* tastiera staccata */
+            riapri = 1;
     }
     t->sinistra = sx;
     t->destra = dx;

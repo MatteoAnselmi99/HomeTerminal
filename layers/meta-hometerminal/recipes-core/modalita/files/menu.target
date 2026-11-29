@@ -1,7 +1,4 @@
-# Modalita' "menu": il menu delle modalita' sul display. E' quella con
-# cui parte la scheda. Una modalita' alla volta: avviarne una ferma le
-# altre (Conflicts). Legata al suo servizio (BindsTo): quando il menu
-# finisce, il target si ferma, e "modalita menu" lo fa ripartire.
+# Mode "menu": the mode menu on the display; the default at boot.
 [Unit]
 Description=HomeTerminal: modalita' menu
 BindsTo=menu.service

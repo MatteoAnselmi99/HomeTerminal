@@ -1,16 +1,6 @@
 #!/usr/bin/env python3
-# crea-icone - le icone della scrivania della modalita' PC (Weston), nello
-# stile delle icone del menu: le stesse funzioni di disegno di
-# recipes-meteo/meteo/files/risorse/crea-risorse (sfumature,
-# riflesso, contorno, ombra), disegnate a 512 px e ridotte.
-#
-# Si lancia sul PC di build (serve Pillow), da questa cartella:
-#   ./crea-icone
-# e i PNG si mettono nella recipe insieme allo script. Tutto e' disegnato
-# qui, niente immagini prese altrove.
-#
-# Produce <nome>-64.png per le icone sullo sfondo ([desktop-launcher] di
-# weston.ini) e terminale-24.png per il pannello ([launcher]).
+# Generates the 64 px desktop icons in the style of the weather assets.
+# Run on the build PC (Pillow).
 
 import importlib.machinery
 import importlib.util
@@ -44,7 +34,6 @@ def strato(img, m, alto, basso, bordo=None, luce=180):
 
 
 def cartella():
-    """File (ranger): una cartella gialla con un foglio dentro."""
     img = tela()
     dietro = forma(lambda d: (d.rounded_rectangle((50, 120, 462, 420), radius=30, fill=255),
                               d.rounded_rectangle((50, 90, 230, 160), radius=24, fill=255)))
@@ -57,7 +46,6 @@ def cartella():
 
 
 def documento():
-    """Editor (nvim): un foglio con le righe e una matita."""
     img = tela()
     foglio = forma(lambda d: d.polygon([(110, 50), (330, 50), (410, 130), (410, 460), (110, 460)],
                                        fill=255))
@@ -80,7 +68,6 @@ def documento():
 
 
 def sistema():
-    """Sistema (htop): un riquadro scuro con le barre dell'uso."""
     img = tela()
     fondo = forma(lambda d: d.rounded_rectangle((50, 70, 462, 442), radius=48, fill=255))
     img = Image.alpha_composite(img, ombra(fondo, 16, 90, 16))
@@ -97,7 +84,6 @@ def sistema():
 
 
 def wifi():
-    """Reti WiFi: gli archi del segnale in una bolla azzurra."""
     img = tela()
     bolla = forma(lambda d: d.ellipse((40, 40, 472, 472), fill=255))
     img = Image.alpha_composite(img, ombra(bolla, 16, 90, 16))
@@ -114,7 +100,6 @@ def wifi():
 
 
 def casa():
-    """Menu: una casa (torna al menu delle modalita')."""
     img = tela()
     tetto = forma(lambda d: d.polygon([(256, 50), (480, 250), (32, 250)], fill=255))
     muro = forma(lambda d: d.rounded_rectangle((95, 220, 417, 460), radius=20, fill=255))
@@ -131,8 +116,6 @@ def casa():
 
 
 def meteo():
-    """Meteo (meteo-imposta): sole e nuvola del menu, con un
-    riquadro di caselle segnate in basso a destra (le impostazioni)."""
     img = cr.icona("sole-nuvola").resize((400, 400), Image.LANCZOS)
     base = tela()
     base.alpha_composite(img, (0, 0))
@@ -154,7 +137,6 @@ def meteo():
 
 
 def fileserver():
-    """File server: un server con due dischi e la cartella condivisa davanti."""
     img = tela()
     corpo = forma(lambda d: d.rounded_rectangle((70, 40, 380, 440), radius=40, fill=255))
     img = Image.alpha_composite(img, ombra(corpo, 16, 90, 16))
@@ -174,7 +156,6 @@ def fileserver():
 
 
 def radar():
-    """Monitor di rete: un radar con i dispositivi trovati."""
     img = tela()
     disco = forma(lambda d: d.ellipse((36, 36, 476, 476), fill=255))
     img = Image.alpha_composite(img, ombra(disco, 16, 90, 16))
@@ -197,7 +178,6 @@ def radar():
 
 
 def pihole():
-    """Pi-hole: il cartello della pubblicita' (AD) con il divieto sopra."""
     img = tela()
     cartello = forma(lambda d: d.rounded_rectangle((70, 120, 442, 392), radius=40, fill=255))
     img = Image.alpha_composite(img, ombra(cartello, 14, 90, 14))
@@ -217,7 +197,6 @@ def pihole():
 
 
 def firewall():
-    """Firewall: un muro di mattoni con lo scudo davanti."""
     img = tela()
     muro = forma(lambda d: d.rounded_rectangle((40, 90, 472, 430), radius=30, fill=255))
     img = Image.alpha_composite(img, ombra(muro, 16, 90, 16))
@@ -241,7 +220,6 @@ def firewall():
 
 
 def foto():
-    """Foto: una cornice bianca con un paesaggio, il sole e i monti."""
     img = tela()
     cornice = forma(lambda d: d.rounded_rectangle((50, 90, 462, 422), radius=28, fill=255))
     img = Image.alpha_composite(img, ombra(cornice, 16, 90, 16))

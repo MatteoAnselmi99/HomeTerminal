@@ -1,12 +1,5 @@
-/*
- * tasti - manda tasti finti a Weston con il plugin di test (weston_test,
- * tests/test-plugin.so), per provare la scrivania sul PC.
- *
- *   tasti giu CODICE | su CODICE | premi CODICE | attendi MS |
- *         togli tastiera | metti tastiera ...
- *
- * CODICE e' quello di linux/input-event-codes.h (KEY_*).
- */
+/* tasti: sends key presses to Weston's test plugin (prova-scrivania). */
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

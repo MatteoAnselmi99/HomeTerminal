@@ -1,26 +1,12 @@
 #!/bin/sh
-# hometerminal-flasher - scrive hometerminal-image nella eMMC della BeagleBone.
-#
-# Lo lancia scrivi-emmc.service a fine boot, sulla console del
-# display (tty1): li' si vede tutto, compreso l'avanzamento di bmaptool.
-# Le righe importanti vanno anche sulla seriale (/dev/console).
-#
-#   1. trova la eMMC: il disco MMC (non SD) che non e' quello da cui e'
-#      partita questa microSD;
-#   2. dice cosa sta per scrivere e comincia subito (fino al 2026-10-25
-#      aspettava 10 s, il tempo di togliere l'alimentazione se la microSD
-#      era partita per sbaglio: tolti su richiesta dell'utente);
-#   3. bmaptool copy, con i quattro LED a onda (onda); bmaptool
-#      scrive solo i blocchi usati e li verifica con le somme del .bmap;
-#   4. riuscito: LED tutti accesi, poi la scheda si spegne (al prossimo
-#      avvio con la microSD dentro la riscriverebbe: va tolta prima).
-#      Fallito: i LED lampeggiano insieme e la scheda resta accesa con
-#      l'errore sullo schermo.
+# Flasher: writes hometerminal-image into the eMMC with bmaptool, progress on
+# the display, LEDs as a wave, then powers off: the microSD must come out first,
+# or the board would boot the flasher again.
 
 DATI=/usr/share/flasher
 IMG=$DATI/image.wic.xz
 BMAP=$DATI/image.wic.bmap
-SPEGNI_DOPO=20          # secondi fra la fine e lo spegnimento
+SPEGNI_DOPO=20
 
 LED=/sys/class/leds/beaglebone:green:usr
 
@@ -33,7 +19,6 @@ di() {
     seriale "$*"
 }
 
-# leds <trigger> [luminosita']: tutti e quattro uguali
 leds() {
     for i in 0 1 2 3; do
         echo "$1" > "$LED$i/trigger" 2>/dev/null
@@ -50,8 +35,6 @@ errore() {
     exit 1
 }
 
-# Il carattere grande (12x24: 66 colonne per 20 righe su 800x480) e lo
-# schermo pulito (\033c).
 setfont -C /dev/tty1 ter-v24b 2>/dev/null
 printf '\033c'
 echo "=================================================="
@@ -62,7 +45,6 @@ echo
 [ -r "$IMG" ] && [ -r "$BMAP" ] || errore "manca l'immagine in $DATI"
 di "Immagine: $(cat "$DATI/nome" 2>/dev/null || echo hometerminal-image)"
 
-# il disco di partenza (root=/dev/mmcblkNp2 di boot.cmd) e la eMMC
 radice=$(sed -n 's/.*root=\/dev\/\(mmcblk[0-9]*\)p[0-9].*/\1/p' /proc/cmdline)
 EMMC=
 for d in /sys/block/mmcblk[0-9]*; do

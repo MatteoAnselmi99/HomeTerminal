@@ -1,32 +1,6 @@
-/*
- * meteo - la dashboard meteo della stazione, sul display (Qt6).
- *
- *   meteo [-t tema] [-c configurazione] [-r risorse] [-f font]
- *   meteo -l                      elenca i temi
- *
- * Sul display: Esc esce con codice 10 ("torna al menu": il servizio
- * meteo riapre il menu delle modalita'), freccia sinistra/destra
- * cambia tema (il tema scelto resta finche' il programma gira; quello di
- * partenza e' nella configurazione). Ctrl-C o SIGTERM chiudono pulito
- * con codice 0, rendendo il display alla console.
- *
- * Configurazione (/etc/meteo.conf, e sopra ~/.config/meteo.conf
- * scritta da meteo-imposta), righe "chiave = valore":
- *   citta = Roma
- *   latitudine = 41.8919
- *   longitudine = 12.5113
- *   tema = prato
- *   dati = ore giorni umidita vento pressione uv visibilita sole aria pollini
- * Con -c solo quel file. "dati" dice cosa c'e' sulla schermata oltre a
- * citta', ora e tempo di adesso (conf.h); i temi si adattano.
- *
- * I dati arrivano da Open-Meteo ogni 30 minuti, o ogni minuto finche'
- * il download non riesce (rete.cpp).
- *
- * Prova sul PC (pc/prova-sul-pc), niente rete ne' display: legge le
- * risposte da una cartella e salva lo schermo in un PNG:
- *   meteo -o schermo.png [-d cartella] [-T AAAA-MM-GGThh:mm] [-t tema]
- */
+/* meteo: the weather dashboard on /dev/fb0; Esc goes back to the menu,
+ * left/right switch theme. */
+
 #include <QDateTime>
 #include <QFile>
 #include <QGuiApplication>
@@ -43,7 +17,6 @@
 #include "schermo.h"
 #include "temi.h"
 
-/* Codice d'uscita di Esc: per il servizio vuol dire "torna al menu". */
 #define ESCI_AL_MENU 10
 
 class Meteo : public Schermo {
@@ -71,7 +44,6 @@ protected:
     }
 
 private:
-    /* la riga di stato, dallo stato della rete */
     void stato()
     {
         if (!rete)
@@ -100,7 +72,6 @@ static QByteArray leggi_file(const char *cartella, const char *nome)
     return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
 }
 
-/* il prossimo cambio di minuto, per l'orologio: si ridisegna allora */
 static int ms_al_minuto()
 {
     return (int)(60000 - QDateTime::currentMSecsSinceEpoch() % 60000) + 50;
@@ -120,7 +91,6 @@ int main(int argc, char **argv)
         case 'o': uscita = optarg; break;
         case 'd': cartella = optarg; break;
         case 'T': {
-            /* ora finta "AAAA-MM-GGThh:mm", per le prove di giorno */
             struct tm tm = {};
             if (strptime(optarg, "%Y-%m-%dT%H:%M", &tm)) {
                 tm.tm_isdst = -1;
@@ -151,7 +121,6 @@ int main(int argc, char **argv)
     ui_inizia(risorse, font);
 
     if (uscita) {
-        /* --- sul PC: le risposte da una cartella, lo schermo in un file */
         meteo_leggi(&m.dati, leggi_file(cartella, "previsioni.json"), leggi_file(cartella, "aria.json"));
         const time_t ora = ui_adesso();
         const QString a = ui_ora(ora), z = ui_ora(ora + (m.dati.valido ? 1800 : 60));
@@ -164,7 +133,6 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    /* --- sulla scheda: display, tastiera, rete */
     schermo_segnali();
     Rete rete(m.conf.latitudine, m.conf.longitudine, meteo_cartella_cache(),
               conf_ha(&m.conf, DATO_ARIA) || conf_ha(&m.conf, DATO_POLLINI));

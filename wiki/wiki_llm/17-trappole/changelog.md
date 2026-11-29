@@ -8,6 +8,7 @@ related: [17-trappole/context.md]
 # Changelog — 17-trappole
 
 ## 2026-11-29
+- Le trappole non stanno più nei commenti del codice: solo qui.
 - Nuova 57: segreti e dati personali in un repository pubblico.
 
 ## 2026-11-23 (notte)

@@ -1,22 +1,7 @@
 #!/bin/bash
-# prova-sul-pc - screenshot di meteo (ogni tema, con diverse
-# scelte dei dati), del menu (menu) e la prova delle impostazioni
-# (meteo-imposta-pc), dagli stessi binari che vanno sulla scheda
-# (ARM, Qt6), lanciati sul PC con qemu-arm e la piattaforma "offscreen"
-# di Qt.
-#
-#   ./prova-sul-pc <cartella dati> [cartella png] [ora]
-#
-# Nella cartella dati previsioni.json e aria.json (risposte di Open-Meteo,
-# con gli URL di src/rete.cpp e curl); per la prova delle impostazioni
-# anche luoghi.json (la ricerca di "bologna" sul geocoding di
-# Open-Meteo) e previsioni-2.json, aria-2.json (il primo luogo trovato).
-# ora (facoltativa, "AAAA-MM-GGThh:mm") finge l'ora di adesso: orologio,
-# arco del sole e luna come a quell'ora (i dati restano quelli dati).
-#
-# Prima: "bitbake meteo" (binari e librerie ARM nella cartella di
-# lavoro della recipe). Roboto viene dalla cartella di lavoro di
-# ttf-roboto. Esce con l'esito della prova delle impostazioni.
+# Weather screenshots on the PC from the board's ARM binaries (qemu-arm):
+# every theme with several data sets and times, and meteo-imposta.
+
 set -e
 QUI=$(cd "$(dirname "$0")" && pwd)
 RISORSE=$QUI/../risorse
@@ -31,16 +16,10 @@ mkdir -p "$USCITA"
 CASA=$(mktemp -d)
 trap 'rm -rf "$CASA"' EXIT
 
-# qemu trova il loader e le librerie ARM (Qt, glibc) nel sysroot della
-# recipe; fuso orario come sulla scheda, una casa vuota per ~/.config e
-# ~/.cache
 arm() {
     env -i HOME="$CASA" LANG=C.UTF-8 TZ=Europe/Rome QEMU_LD_PREFIX="$W/recipe-sysroot" \
         "$Q" -L "$W/recipe-sysroot" "$@"
 }
-# le impostazioni anche in italiano, come sulla scheda (numeri nel file
-# con il punto): serve l'archivio delle lingue, che c'e' nel rootfs di
-# hometerminal-image (glibc lo cerca in /usr/lib/locale; con LOCPATH no)
 ROOTFS=$(ls -d "$BUILD_YOCTO"/tmp/work/*/hometerminal-image/1.0/rootfs 2>/dev/null | head -n 1)
 arm_it() {
     if [ -e "$ROOTFS/usr/lib/locale/locale-archive" ]; then
@@ -52,7 +31,6 @@ arm_it() {
     fi
 }
 
-# le scelte dei dati: nome e riga "dati = ..." (senza riga: i predefiniti)
 SCELTE=(
     "predefiniti|"
     "tutti|ore giorni umidita vento pressione pioggia uv visibilita sole aria pollini"
@@ -75,10 +53,8 @@ for s in "${SCELTE[@]}"; do
         echo "$USCITA/$t-$nome.png"
     done
 done
-# il menu con la prima voce scelta e l'anteprima del meteo
 arm "$W/build/menu" -d "$DATI" -r "$RISORSE" -f "$FONT" -o "$USCITA/menu.png" \
     ${ORA:+-T "$ORA"}
 echo "$USCITA/menu.png"
 
-# le impostazioni: copione di tasti, controlli sul file scritto
 arm_it "$W/build/meteo-imposta-pc" "$USCITA" "$DATI" "$RISORSE" "$FONT"

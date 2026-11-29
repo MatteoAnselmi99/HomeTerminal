@@ -1,25 +1,15 @@
-# Niente mouse (2026-10-25): la stazione si usa solo con la tastiera, in
-# ogni modalita'. libinput (Weston nella modalita' PC, Qt nel menu e nel
-# meteo) non vede i dispositivi di puntamento: sulla scrivania niente
-# puntatore. I giochi leggono le tastiere da se' (evdev) e non cambiano.
-#
-# Le proprieta' ID_INPUT_* le mette 60-input-id.rules; libinput sceglie
-# da quelle se un dispositivo e' un puntatore o una tastiera.
-
+# Keyboard only: libinput (Weston, Qt) ignores pointing devices in every mode.
+# The games read keyboards through evdev and are not affected.
 ACTION=="remove", GOTO="hometerminal_niente_mouse_fine"
 SUBSYSTEM!="input", GOTO="hometerminal_niente_mouse_fine"
 KERNEL!="event*", GOTO="hometerminal_niente_mouse_fine"
 
-# un puntatore che non e' anche tastiera: libinput lo ignora del tutto
 ENV{ID_INPUT_KEYBOARD}!="1", ENV{ID_INPUT_MOUSE}=="1", ENV{LIBINPUT_IGNORE_DEVICE}="1"
 ENV{ID_INPUT_KEYBOARD}!="1", ENV{ID_INPUT_TOUCHPAD}=="1", ENV{LIBINPUT_IGNORE_DEVICE}="1"
 ENV{ID_INPUT_KEYBOARD}!="1", ENV{ID_INPUT_POINTINGSTICK}=="1", ENV{LIBINPUT_IGNORE_DEVICE}="1"
 ENV{ID_INPUT_KEYBOARD}!="1", ENV{ID_INPUT_TABLET}=="1", ENV{LIBINPUT_IGNORE_DEVICE}="1"
 ENV{ID_INPUT_KEYBOARD}!="1", ENV{ID_INPUT_TOUCHSCREEN}=="1", ENV{LIBINPUT_IGNORE_DEVICE}="1"
 
-# tastiera e puntatore nello stesso dispositivo (certe tastiere senza
-# fili con il touchpad): resta la tastiera, il puntatore no. Ignorarlo
-# del tutto toglierebbe anche la tastiera.
 ENV{ID_INPUT_KEYBOARD}=="1", ENV{ID_INPUT_MOUSE}="", ENV{ID_INPUT_TOUCHPAD}="", ENV{ID_INPUT_POINTINGSTICK}=""
 
 LABEL="hometerminal_niente_mouse_fine"

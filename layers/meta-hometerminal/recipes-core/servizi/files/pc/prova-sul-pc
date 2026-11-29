@@ -1,18 +1,7 @@
 #!/bin/bash
-# prova-sul-pc - le quattro finestre di servizi sul PC: gli stessi
-# binari della scheda (ARM, Qt6) sotto qemu-arm, con la piattaforma
-# "offscreen" di Qt, ciascuno con il suo copione (copioni/*.txt: fuoco e
-# tasti, screenshot, controlli sui file scritti). Tutto in una radice
-# finta (HOMETERMINAL_RADICE): configurazioni, dispositivi del monitor, un
-# database di vnStat, i contatori di /proc/net/dev; per Pi-hole un finto
-# pihole-FTL in Python che risponde all'API (con la password: login).
-# Prova anche lo script applica sulla stessa radice.
-#
-#   ./prova-sul-pc [cartella png]
-#
-# Prima: "bitbake servizi" (e hometerminal-image, per il file dei
-# produttori di nmap e la configurazione di rete). Esce con il numero di
-# controlli non riusciti.
+# Runs the four service windows on the PC (the board's ARM binaries under
+# qemu-arm) with the scripts in copioni/, and applica on a fake root.
+
 set -u
 QUI=$(cd "$(dirname "$0")" && pwd)
 BUILD_YOCTO=$(cd "$QUI/../../../../../../build" && pwd)
@@ -25,7 +14,6 @@ mkdir -p "$USCITA"
 RADICE=$(mktemp -d)
 trap 'kill $FINTO 2>/dev/null; rm -rf "$RADICE"' EXIT
 
-# --- la radice finta ---------------------------------------------------
 mkdir -p "$RADICE"/etc/servizi "$RADICE"/etc/systemd/network "$RADICE"/run/servizi \
     "$RADICE"/run/monitor "$RADICE"/var/lib/monitor "$RADICE"/var/lib/vnstat \
     "$RADICE"/usr/share/nmap "$RADICE"/proc/net "$RADICE"/srv/condivisa "$RADICE"/tmp
@@ -82,7 +70,6 @@ for i, nome in ((1, "eth0"), (2, "wlan0")):
 db.commit()
 EOF
 
-# --- il finto pihole-FTL -----------------------------------------------
 PORTA=$((20000 + RANDOM % 20000))
 python3 - "$PORTA" "$RADICE"/tmp/hometerminal-pihole-finto.log <<'EOF' &
 import http.server, json, sys, time
@@ -142,7 +129,6 @@ http.server.ThreadingHTTPServer(("127.0.0.1", porta), H).serve_forever()
 EOF
 FINTO=$!
 
-# --- le finestre --------------------------------------------------------
 errori=0
 for app in fileserver monitor pihole firewall; do
     case $app in fileserver) bin=file-server ;; pihole) bin=custom-pihole ;; *) bin=$app ;; esac
@@ -156,7 +142,6 @@ for app in fileserver monitor pihole firewall; do
     errori=$((errori + e))
 done
 
-# --- lo script applica sulla stessa radice ------------------------------
 echo "=== applica"
 sed 's|@UTENTE@|utente|' "$QUI/../applica" > "$RADICE/applica"
 chmod +x "$RADICE/applica"

@@ -1,9 +1,7 @@
+# systemd-timesyncd is shipped but not enabled: enable it, with our servers.
 FILESEXTRAPATHS:prepend := "${THISDIR}/files:"
 SRC_URI += "file://10-ntp.conf"
 
-# systemd-timesyncd e' compreso nel pacchetto systemd ma non e' abilitato:
-# il preset di openembedded-core e' "disable *" e nessuna recipe dichiara
-# SYSTEMD_SERVICE per quel servizio.
 SYSTEMD_SERVICE:${PN} += "systemd-timesyncd.service"
 
 do_install:append() {

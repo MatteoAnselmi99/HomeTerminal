@@ -1,25 +1,6 @@
 #!/usr/bin/env python3
-# crea-risorse - fondi e icone di meteo, in stile Frutiger Aero.
-#
-# Si lancia sul PC di build (serve Pillow), da questa cartella:
-#   ./crea-risorse
-# e i PNG prodotti si mettono nella recipe insieme allo script, come
-# l'immagine di psplash. Tutto e' disegnato qui, niente immagini prese
-# altrove: nessun problema di licenze.
-#
-# Produce:
-#   sfondo-<tema>.png      800x480, il fondo di ogni tema
-#   vetro-<tema>.png       lo stesso fondo sfocato: e' quello che si vede
-#                          attraverso i pannelli di vetro
-#   meteo-<tipo>-<px>.png  icone del tempo, 128/64/40/24 px, trasparenti
-#   freccia-<px>.png       freccia del vento (punta in alto, ruotata dal
-#                          programma)
-#   menu-<modo>-<px>.png   icone del menu delle modalita' (meteo, giochi,
-#                          pc), 160/128/96/64 px; menu-neon-<modo>-<px>.png
-#                          le stesse al neon, per lo stile tron
-#
-# I fondi sono gia' ridotti ai colori RGB565 del display, con un retino
-# ordinato: senza, un cielo sfumato a 16 bit fa le bande.
+# Generates the weather backgrounds and icons (Frutiger Aero style) as RGB565
+# PNGs with ordered dithering, so gradients do not band on the 16-bit display.
 
 import math
 import random
@@ -29,13 +10,10 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 W, H = 800, 480
 QUI = Path(__file__).resolve().parent
-SS = 4                      # sovracampionamento delle icone
+SS = 4
 
-
-# --- strumenti ------------------------------------------------------------
 
 def gradiente_v(tappe, w=W, h=H):
-    """Sfumatura verticale; tappe = [(posizione 0..1, (r, g, b)), ...]."""
     col = Image.new("RGB", (1, h))
     px = col.load()
     for y in range(h):
@@ -48,35 +26,25 @@ def gradiente_v(tappe, w=W, h=H):
     return col.resize((w, h))
 
 
-# Image.radial_gradient vale 0 al centro e 181 sul bordo del cerchio
-# inscritto (255 solo negli angoli): le distanze si contano su 181.
 RAGGIO_GRADIENTE = 181
 
 
 def radiale(d, morbido=2.0):
-    """Maschera L d x d: 255 al centro, 0 al bordo del cerchio."""
     m = Image.radial_gradient("L").resize((d, d))
     return m.point(lambda v: int(255 * max(0.0, 1 - v / RAGGIO_GRADIENTE) ** morbido))
 
 
 def sovrapponi(base, strato, x=0, y=0):
-    """alpha_composite che accetta anche posizioni fuori dall'immagine."""
     tela = Image.new("RGBA", base.size, (0, 0, 0, 0))
-    # senza maschera: su una tela trasparente paste copia RGBA tale e
-    # quale; con la maschera mescolerebbe il colore col nero (grigio)
     tela.paste(strato, (int(x), int(y)))
     return Image.alpha_composite(base, tela)
 
 
 def riduci(img, lato):
-    """Riduzione in alfa premoltiplicata: i pixel trasparenti (neri) non
-    sporcano di grigio i bordi semitrasparenti."""
     return img.convert("RGBa").resize((lato, lato), Image.LANCZOS).convert("RGBA")
 
 
 def sfuma_bordi(strato):
-    """Porta a zero la trasparenza verso i bordi della tela: gli aloni
-    sfocati non devono finire tagliati in un quadrato."""
     lato = strato.size[0]
     m = Image.radial_gradient("L").resize((lato, lato)).point(
         lambda v: 255 if v < 110 else max(0, 255 - (v - 110) * 255 // 70))
@@ -87,7 +55,6 @@ def sfuma_bordi(strato):
 
 
 def colorato(maschera, colore):
-    """Strato RGBA di un colore, con la maschera come trasparenza."""
     s = Image.new("RGBA", maschera.size, tuple(colore) + (0,))
     s.putalpha(maschera)
     return s
@@ -99,8 +66,6 @@ def bagliore(img, cx, cy, r, colore, forza=1.0, morbido=2.0):
 
 
 def bolla(img, cx, cy, r, tinta=(255, 255, 255), forza=1.0):
-    """Bolla di sapone lucida: trasparente al centro, bordo chiaro,
-    riflesso in alto a sinistra."""
     R = r * SS
     d = 2 * R
     disco = Image.new("L", (d, d), 0)
@@ -128,7 +93,6 @@ def bolla(img, cx, cy, r, tinta=(255, 255, 255), forza=1.0):
 
 
 def nuvola_morbida(img, cx, cy, w, h, alfa):
-    """Nuvola di sfondo: ellissi bianche molto sfocate."""
     m = Image.new("L", (W, H), 0)
     d = ImageDraw.Draw(m)
     for k in range(6):
@@ -164,9 +128,6 @@ BAYER8 = [
 
 
 def a_rgb565(img):
-    """Riduce ai valori esatti di RGB565, con retino ordinato 8x8.
-    I valori scelti sono quelli che LVGL, troncando a 5/6/5 bit, rende
-    tali e quali: il retino arriva intatto sul display."""
     rgb = img.convert("RGB")
     w, h = rgb.size
     piastrella = Image.new("L", (8, 8))
@@ -194,8 +155,6 @@ def salva_fondo(nome, img, sfocatura=14):
     vetro = img.convert("RGB").filter(ImageFilter.GaussianBlur(sfocatura))
     a_rgb565(vetro).save(QUI / f"vetro-{nome}.png", optimize=True)
 
-
-# --- fondi ----------------------------------------------------------------
 
 def fondo_cielo():
     random.seed(11)
@@ -312,9 +271,6 @@ def fondo_aurora():
 def scena_mare(nome, cielo, mare, sole=None, luce_sole=(255, 245, 210),
                riflesso=(255, 250, 225), onde=(210, 240, 255), nuvole=(), stelle=0,
                luna=None, oriz=196, seme=53, scaglie_n=900):
-    """Mare aperto visto dalla riva: cielo e mare (tappe di gradiente
-    sopra e sotto l'orizzonte), sole o luna bassi con la scia di
-    scaglie luminose, onde sottili, nuvole morbide, stelle."""
     random.seed(seme)
     tappe = [(k * oriz / H, c) for k, c in cielo]
     tappe += [((oriz + 1) / H + k * (H - oriz - 1) / H, c) for k, c in mare]
@@ -377,7 +333,6 @@ def scena_mare(nome, cielo, mare, sole=None, luce_sole=(255, 245, 210),
 
 
 def fondo_oceano():
-    """Mare aperto di giorno: cielo chiaro, sole basso, acqua blu."""
     scena_mare("oceano",
                [(0.0, (20, 110, 200)), (0.55, (90, 175, 235)), (1.0, (215, 240, 255))],
                [(0.0, (40, 150, 205)), (0.45, (10, 100, 170)), (1.0, (2, 40, 95))],
@@ -386,8 +341,6 @@ def fondo_oceano():
 
 
 def fondo_oceano_tramonto():
-    """Tramonto sul mare: cielo viola, rosa e arancio, sole sull'orizzonte,
-    scia arancio sull'acqua scura."""
     scena_mare("oceano-tramonto",
                [(0.0, (40, 26, 80)), (0.45, (150, 60, 120)), (0.8, (240, 120, 100)),
                 (1.0, (255, 196, 120))],
@@ -398,7 +351,6 @@ def fondo_oceano_tramonto():
 
 
 def fondo_oceano_notte():
-    """Mare di notte: cielo stellato, luna alta, scia argentata."""
     scena_mare("oceano-notte",
                [(0.0, (2, 6, 24)), (0.7, (8, 24, 58)), (1.0, (24, 48, 90))],
                [(0.0, (14, 34, 70)), (0.5, (6, 18, 44)), (1.0, (1, 6, 18))],
@@ -407,8 +359,6 @@ def fondo_oceano_notte():
 
 
 def fondo_oceano_laguna():
-    """Laguna tropicale: cielo limpido, acqua turchese chiara che sfuma
-    nel blu, sabbia e schiuma in basso."""
     img = scena_mare("oceano-laguna",
                      [(0.0, (40, 140, 220)), (0.6, (120, 200, 245)), (1.0, (230, 248, 255))],
                      [(0.0, (60, 200, 210)), (0.5, (40, 190, 200)), (1.0, (120, 225, 215))],
@@ -429,8 +379,6 @@ def fondo_oceano_laguna():
 
 
 def fondo_oceano_profondo():
-    """Sott'acqua, al largo: luce dalla superficie, raggi, neve marina,
-    bolle che salgono e qualche luce bioluminescente."""
     random.seed(79)
     img = gradiente_v([(0.0, (20, 120, 170)), (0.3, (6, 66, 120)), (0.7, (2, 26, 60)),
                        (1.0, (0, 6, 20))]).convert("RGBA")
@@ -455,8 +403,6 @@ def fondo_oceano_profondo():
 
 
 def fondo_oceano_onde():
-    """Onde lucide astratte alla Frutiger Aero: nastri d'acqua azzurri e
-    trasparenti con il bordo di luce, su un fondo chiaro."""
     random.seed(83)
     img = gradiente_v([(0.0, (235, 250, 255)), (0.5, (190, 232, 250)),
                        (1.0, (120, 200, 240))]).convert("RGBA")
@@ -486,7 +432,6 @@ def fondo_oceano_onde():
 
 
 def stella_raggiera(img, cx, cy, r, colore, punte=4, alfa=230):
-    """Stella a raggiera "atomica": punte sottili e un nucleo luminoso."""
     m = Image.new("L", (W, H), 0)
     d = ImageDraw.Draw(m)
     for k in range(punte):
@@ -503,8 +448,6 @@ def stella_raggiera(img, cx, cy, r, colore, punte=4, alfa=230):
 
 
 def fondo_retro():
-    """Retro-futurismo anni '50 e '60: spazio blu petrolio, un pianeta con
-    gli anelli, una luna, orbite e stelle a raggiera crema e arancio."""
     random.seed(61)
     img = gradiente_v([(0.0, (8, 28, 56)), (0.6, (14, 58, 84)),
                        (1.0, (24, 92, 104))]).convert("RGBA")
@@ -521,7 +464,6 @@ def fondo_retro():
         d.ellipse((bx - rx, by - ry, bx + rx, by + ry), outline=70, width=2)
     img = Image.alpha_composite(img, colorato(orbite.filter(ImageFilter.GaussianBlur(0.7)),
                                               (120, 230, 220)))
-    # il pianeta: sfera arancio-crema, anello inclinato davanti e dietro
     cx, cy, r = 600, 210, 120
     anello = Image.new("L", (W, H), 0)
     d = ImageDraw.Draw(anello)
@@ -536,8 +478,6 @@ def fondo_retro():
     img = Image.alpha_composite(img, colorato(dietro, (245, 225, 180)))
     sfera = Image.new("L", (W, H), 0)
     ImageDraw.Draw(sfera).ellipse((cx - r, cy - r, cx + r, cy + r), fill=255)
-    # sfumatura piu' grande della sfera e centrata in alto a sinistra: la
-    # luce viene da li', e la sfera resta coperta tutta
     D = 2 * (r + 80)
     corpo = ImageOps.colorize(Image.radial_gradient("L").resize((D, D)),
                               (255, 214, 150), (205, 80, 40)).convert("RGBA")
@@ -558,7 +498,6 @@ def fondo_retro():
     ImageDraw.Draw(rif).ellipse((cx - 85, cy - 100, cx + 20, cy - 40), fill=150)
     rif = ImageChops.multiply(rif.filter(ImageFilter.GaussianBlur(16)), sfera)
     img = Image.alpha_composite(img, colorato(rif, (255, 250, 230)))
-    # una luna turchese
     luna_m = Image.new("L", (W, H), 0)
     ImageDraw.Draw(luna_m).ellipse((372, 340, 440, 408), fill=255)
     lc = ImageOps.colorize(Image.radial_gradient("L").resize((90, 90)),
@@ -575,8 +514,6 @@ def fondo_retro():
 
 
 def fondo_tron():
-    """Tron: nero, una griglia al neon in prospettiva che corre verso
-    l'orizzonte, l'orizzonte acceso e qualche fascio di luce."""
     oriz = 250
     img = gradiente_v([(0.0, (0, 2, 8)), (oriz / H, (0, 14, 30)),
                        (oriz / H + 0.001, (0, 6, 14)), (1.0, (0, 0, 0))]).convert("RGBA")
@@ -618,9 +555,6 @@ def fondo_tron():
     salva_fondo("tron", img, 10)
 
 
-# --- icone ----------------------------------------------------------------
-# Disegnate a 512 px e ridotte: bordi morbidi a ogni dimensione.
-
 L = 512
 
 
@@ -629,7 +563,6 @@ def tela():
 
 
 def riempi(maschera, alto, basso, y0=None, y1=None):
-    """Riempie la maschera con una sfumatura verticale."""
     box = maschera.getbbox() or (0, 0, L, L)
     y0 = box[1] if y0 is None else y0
     y1 = box[3] if y1 is None else y1
@@ -643,7 +576,6 @@ def riempi(maschera, alto, basso, y0=None, y1=None):
 
 
 def lucido(maschera, forza=170, altezza=0.5):
-    """Riflesso in alto: bianco che svanisce verso il basso, dentro la forma."""
     box = maschera.getbbox()
     if not box:
         return tela()
@@ -720,7 +652,6 @@ def luna(cx, cy, r):
 
 
 def forma_nuvola(x0, y0, w):
-    """Maschera di una nuvola larga w con l'angolo in alto a sinistra in x0, y0."""
     m = Image.new("L", (L, L), 0)
     d = ImageDraw.Draw(m)
     h = w * 0.62
@@ -847,11 +778,7 @@ def freccia():
     return Image.alpha_composite(img, lucido(m, 200, 0.5))
 
 
-# --- icone del menu delle modalita' --------------------------------------
-
 def gamepad():
-    """Gamepad lucido argento-azzurro: croce a sinistra, quattro tasti
-    colorati a destra."""
     img = tela()
     m = Image.new("L", (L, L), 0)
     d = ImageDraw.Draw(m)
@@ -883,7 +810,6 @@ def gamepad():
 
 
 def monitor():
-    """Schermo lucido con il prompt del terminale, su un piedistallo."""
     img = tela()
     piede = Image.new("L", (L, L), 0)
     dp = ImageDraw.Draw(piede)
@@ -914,8 +840,6 @@ def monitor():
 
 
 def neon(disegna, colore=(60, 240, 255)):
-    """Icona al neon: le linee disegnate da disegna(d) in bianco-azzurro,
-    con un alone del colore attorno."""
     m = Image.new("L", (L, L), 0)
     disegna(ImageDraw.Draw(m))
     img = tela()

@@ -1,5 +1,4 @@
-# Modalita' "giochi": la stazione giochi sul display (giochi:
-# Space Invaders, Tetris, Pac-Man).
+# Mode "giochi": the game station on the display.
 [Unit]
 Description=HomeTerminal: modalita' giochi
 BindsTo=giochi.service

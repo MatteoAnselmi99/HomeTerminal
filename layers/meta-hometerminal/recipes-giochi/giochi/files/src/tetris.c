@@ -1,37 +1,5 @@
-/*
- * tetris - Tetris per la stazione (un gioco di giochi.c, vedi
- * gioco.h), con le regole della versione NES (Nintendo, 1989):
- *   - campo 10x20, sette pezzi (T, J, Z, O, S, L, I) che nascono al centro
- *     in alto; rotazione "Nintendo": T, J, L girano attorno al blocco
- *     centrale, S, Z, I hanno due posizioni fisse, nessun "calcio" contro
- *     i muri (se non c'e' posto il pezzo non gira).
- *   - Estrazione: un numero da 0 a 7; se esce 7 o lo stesso pezzo di
- *     prima, se ne estrae un altro da 0 a 6, che vale comunque.
- *   - Gravita': fotogrammi per scendere di una riga secondo il livello
- *     (48, 43, 38, 33, 28, 23, 18, 13, 8, 6, poi 5, 4, 3, 2 e dal 29 uno).
- *     Nessun ritardo di blocco: appena non puo' scendere, il pezzo si
- *     ferma.
- *   - Spostamento laterale con il DAS della NES: un passo subito, poi
- *     tenendo premuto un passo dopo 16 fotogrammi e poi ogni 6; contro un
- *     muro il DAS resta carico.
- *   - Giu' tenuto: una riga ogni 2 fotogrammi, un punto per riga.
- *   - Righe: 40, 100, 300, 1200 punti per 1, 2, 3, 4 righe, per (livello
- *     + 1). Un livello ogni 10 righe, partendo da quello scelto (0-9): con
- *     partenza N il primo salto arriva a (N+1)*10 righe.
- *   - Dopo che un pezzo si ferma, 10-18 fotogrammi prima del prossimo
- *     (piu' in alto si e' fermato, piu' si aspetta); le righe piene
- *     spariscono dal centro verso i lati in 20 fotogrammi.
- *   - La partita finisce quando il pezzo nuovo non ha posto.
- *   - In pausa il campo si nasconde, come sulla NES.
- * In piu' rispetto alla NES: Spazio fa cadere il pezzo di colpo (2 punti
- * per riga), e i pezzi hanno i colori di oggi invece della tavolozza per
- * livello.
- *
- * Tasti: frecce sinistra/destra muovono, su o X girano in senso orario, Z
- * in senso antiorario, giu' scende veloce, Spazio fa cadere, P pausa; sul
- * titolo sinistra/destra scelgono il livello di partenza. Il record resta
- * in ~/.local/share/giochi/tetris.record.
- */
+/* Tetris with the NES (1989) rules: gravity table, scoring, no hold piece. */
+
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -43,16 +11,14 @@
 #define L 10
 #define A 20
 #define CELLA 22
-#define CX 176                          /* la zona centrale, come per gli invasori */
+#define CX 176
 #define CL_PX 448
-#define BX (CX + (CL_PX - L * CELLA) / 2)   /* 290 */
-#define BY ((SCHERMO_A - A * CELLA) / 2)    /* 20 */
+#define BX (CX + (CL_PX - L * CELLA) / 2)
+#define BY ((SCHERMO_A - A * CELLA) / 2)
 
 enum { T, J, Z, O, S, LL, I, N_PEZZI };
 enum { TITOLO, CADE, CANCELLA, ATTESA, FINE };
 
-/* posizioni dei quattro blocchi rispetto al centro, nelle quattro
- * rotazioni in senso orario (S, Z, I ne hanno due, O una) */
 static signed char forme[N_PEZZI][4][4][2];
 
 static const signed char nascita[N_PEZZI][4][2] = {
@@ -64,7 +30,7 @@ static const signed char nascita[N_PEZZI][4][2] = {
     [LL] = { { -1, 0 }, { 0, 0 }, { 1, 0 }, { -1, 1 } },
     [I] = { { -2, 0 }, { -1, 0 }, { 0, 0 }, { 1, 0 } },
 };
-static const signed char in_piedi[3][4][2] = {      /* Z, S, I verticali */
+static const signed char in_piedi[3][4][2] = {
     { { 1, -1 }, { 1, 0 }, { 0, 0 }, { 0, 1 } },
     { { 0, -1 }, { 0, 0 }, { 1, 0 }, { 1, 1 } },
     { { 0, -2 }, { 0, -1 }, { 0, 0 }, { 0, 1 } },
@@ -76,7 +42,7 @@ static const unsigned char colori[N_PEZZI][3] = {
     [I] = { 40, 220, 255 },
 };
 
-static uint8_t griglia[A][L];           /* 0 vuota, altrimenti pezzo + 1 */
+static uint8_t griglia[A][L];
 static int stato, pausa, timer, attesa;
 static int pezzo, rot, px, py, prossimo;
 static int punti, record, righe, livello, partenza;
@@ -92,7 +58,7 @@ static void prepara_forme(void)
             for (int b = 0; b < 4; b++) {
                 int x = nascita[p][b][0], y = nascita[p][b][1];
                 if (p == T || p == J || p == LL) {
-                    for (int k = 0; k < r; k++) {   /* orario: (x,y) -> (-y,x) */
+                    for (int k = 0; k < r; k++) {
                         int t = x;
                         x = -y;
                         y = t;
@@ -188,8 +154,6 @@ static void nuova_partita(void)
     nuovo_pezzo();
 }
 
-/* attesa prima del prossimo pezzo: 10 fotogrammi se il pezzo si e' fermato
- * nelle due righe in basso, 2 in piu' ogni 4 righe piu' su, al massimo 18 */
 static int attesa_da(int riga_bassa)
 {
     int a = 10 + 2 * ((A - 1 - riga_bassa + 2) / 4);
@@ -201,7 +165,7 @@ static void blocca(void)
     int basso = 0;
     for (int b = 0; b < 4; b++) {
         int x = px + forme[pezzo][rot][b][0], y = py + forme[pezzo][rot][b][1];
-        if (y < 0) {                    /* fermo fuori dal campo */
+        if (y < 0) {
             fine_partita();
             return;
         }
@@ -231,7 +195,7 @@ static void togli_righe(void)
 {
     static const int tab[5] = { 0, 40, 100, 300, 1200 };
     for (int i = 0; i < n_piene; i++) {
-        int y = piene[i];               /* in ordine dall'alto: sotto non cambia */
+        int y = piene[i];
         memmove(griglia[1], griglia[0], (size_t)y * L);
         memset(griglia[0], 0, L);
     }
@@ -246,12 +210,10 @@ static void togli_righe(void)
 
 static void muovi(const tasti_t *t)
 {
-    /* rotazione */
     int r = t->p_su || t->tasto_x ? 1 : t->tasto_z ? 3 : 0;
     if (r && c_e_posto(pezzo, (rot + r) % 4, px, py))
         rot = (rot + r) % 4;
 
-    /* destra e sinistra con il DAS */
     int verso = 0;
     if (t->p_sinistra) {
         verso = -1;
@@ -270,7 +232,6 @@ static void muovi(const tasti_t *t)
             das = 16;
     }
 
-    /* caduta di colpo */
     if (t->fuoco) {
         while (c_e_posto(pezzo, rot, px, py + 1)) {
             py++;
@@ -280,7 +241,6 @@ static void muovi(const tasti_t *t)
         return;
     }
 
-    /* giu' tenuto e gravita' */
     int scende = 0, spinto = 0;
     if (t->giu) {
         if (++giu_conta >= 2) {
@@ -332,7 +292,7 @@ static void passo(const tasti_t *t)
         break;
     case ATTESA:
         if (t->sinistra != t->destra && das < 16)
-            das++;                      /* il DAS si carica anche qui */
+            das++;
         if (--timer <= 0)
             nuovo_pezzo();
         break;
@@ -343,9 +303,6 @@ static void passo(const tasti_t *t)
     }
 }
 
-/* --- disegno ---------------------------------------------------------- */
-
-/* un blocco di n pixel, con la luce in alto a sinistra */
 static void cella(tela_t *t, int x, int y, int p, int n)
 {
     int r = colori[p][0], g = colori[p][1], b = colori[p][2], s = n / 7;
@@ -386,7 +343,7 @@ static void disegna_titolo(tela_t *t)
         centrato(t, 330, 2, bianco, "PREMI SPAZIO PER GIOCARE");
     snprintf(b, sizeof(b), "ESC: TORNA %s", esc_porta_a()[0] == 'M' ? "AL MENU" : "AI GIOCHI");
     centrato(t, 380, 2, grigio, b);
-    for (int p = 0; p < N_PEZZI; p++)       /* i sette pezzi in fila */
+    for (int p = 0; p < N_PEZZI; p++)
         pezzo_a(t, p, 0, CX + 34 + p * 62, 430, 14);
 }
 
@@ -403,7 +360,7 @@ static void disegna_campo(tela_t *t)
                    rgb(255, 255, 255), "PAUSA");
         return;
     }
-    int largo = stato == CANCELLA ? (20 - timer) / 4 + 1 : 0;   /* dal centro ai lati */
+    int largo = stato == CANCELLA ? (20 - timer) / 4 + 1 : 0;
     for (int y = 0; y < A; y++) {
         int piena = 0;
         for (int i = 0; i < n_piene; i++)
@@ -479,8 +436,6 @@ static void disegna_lati(tela_t *t)
     snprintf(b, sizeof(b), "ESC  %s", esc_porta_a());
     tela_testo(t, x, 226 + 6 * 24, 2, bianco, b);
 }
-
-/* --- il gioco per giochi.c ------------------------------------------- */
 
 static void entra(void)
 {

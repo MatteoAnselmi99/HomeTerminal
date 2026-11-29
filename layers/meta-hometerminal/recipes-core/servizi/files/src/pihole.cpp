@@ -1,19 +1,6 @@
-/*
- * custom-pihole - Pi-hole dalla scrivania: acceso o spento, il blocco
- * della pubblicita' sospeso per qualche minuto o riattivato, le
- * statistiche di oggi, l'aggiornamento delle liste, il DNS a cui Pi-hole
- * chiede e la password del suo pannello web.
- *
- *   acceso, DNS, password   /etc/servizi/pihole.conf: lo script
- *                           applica (root) configura pihole-FTL e lo
- *                           accende o spegne; l'esito con inotify
- *   blocco, statistiche,    l'API di Pi-hole (http://127.0.0.1/api), con
- *   liste                   QtNetwork; con la password, prima /api/auth e
- *                           poi la sessione nell'intestazione X-FTL-SID
- *
- * Con la finestra aperta e Pi-hole acceso le statistiche si rileggono
- * ogni 10 secondi; a Pi-hole spento niente richieste.
- */
+/* Pi-hole window: stats and blocking through the FTL REST API (QtNetwork);
+ * upstream servers and password saved in /etc/servizi/pihole.conf. */
+
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -38,7 +25,6 @@ static const Dns DNS[] = {
 };
 static const int N_DNS = sizeof(DNS) / sizeof(DNS[0]);
 
-/* il router di casa, dalla configurazione di eth0 */
 static QString router()
 {
     QFile f(percorso("/etc/systemd/network/10-lan.network"));
@@ -86,7 +72,6 @@ public:
         scrivi(p, QRect(360, 58, w - 376, 36), T("Pannello web: http://%1/admin").arg(ip), pfont('R', 14),
                C_GRIGIO, Qt::AlignRight | Qt::AlignVCenter);
 
-        /* il blocco */
         int y = 106;
         riquadro(p, QRect(16, y, w - 32, 58), C_PANNELLO, 8);
         QString stato;
@@ -119,7 +104,6 @@ public:
         pulsante(p, T("riattiva"), QRect(x, y + 11, 92, 36), T("Riattiva"), [this] { blocca(true, 0); }, PRIMARIO,
                  ok && blocco_ != QLatin1String("enabled"));
 
-        /* le statistiche */
         y += 70;
         const QString voci[4][2] = {
             { T("Richieste oggi"), raggiungibile_ ? numero(totale_) : T("—") },
@@ -142,7 +126,6 @@ public:
         pulsante(p, T("liste"), QRect(w - 186, y, 170, 32), lavoro_liste_ ? T("Aggiorno...") : T("Aggiorna le liste"),
                  [this] { aggiorna_liste(); }, NORMALE, ok && !lavoro_liste_);
 
-        /* le impostazioni */
         y += 44;
         scrivi(p, QRect(16, y, 330, 20), T("DNS a cui chiede Pi-hole"), pfont('R', 14), C_GRIGIO);
         scrivi(p, QRect(370, y, w - 386, 20), T("Password del pannello web (vuota: senza)"), pfont('R', 14), C_GRIGIO);
@@ -189,7 +172,6 @@ public:
             return;
         const Esito e = leggi_esito("pihole");
         messaggio_esito(e);
-        /* acceso: FTL e' partito (o riparte con la password nuova) */
         conf_.ricarica();
         sid_.clear();
         if (conf_.si("acceso")) {
@@ -283,8 +265,6 @@ private:
                       C_GRIGIO);
     }
 
-    /* --- l'API ----------------------------------------------------- */
-
     QNetworkRequest richiesta(const QString &percorso_api) const
     {
         QNetworkRequest r(QUrl(base_ + percorso_api));
@@ -295,7 +275,6 @@ private:
         return r;
     }
 
-    /* metodo GET o POST; con 401 e una password: login e di nuovo */
     void chiama(bool post, const QString &percorso_api, const QByteArray &corpo,
                 std::function<void(int, const QJsonObject &)> fatto, bool di_nuovo = true)
     {
@@ -315,7 +294,6 @@ private:
                 });
                 return;
             }
-            /* http 0: Pi-hole non risponde */
             fatto(http, o);
         });
     }
@@ -363,7 +341,6 @@ private:
                });
     }
 
-    /* la risposta arriva a pezzi mentre gravity lavora: si mostra l'ultima riga */
     void aggiorna_liste()
     {
         lavoro_liste_ = true;

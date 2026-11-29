@@ -1,6 +1,6 @@
-/*
- * pannello - la finestra comune di servizi (vedi pannello.h).
- */
+/* pannello: the shared base of the service windows (Wayland raster window,
+ * keyboard-only widgets, saving /etc/servizi/*.conf, watching the result). */
+
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QFile>
@@ -36,7 +36,7 @@ static bool in_prova;
 
 const QFont &pfont(char peso, int px)
 {
-    static std::map<int, QFont> font;       /* riferimenti stabili */
+    static std::map<int, QFont> font;
     const int chiave = peso * 1000 + px;
     auto i = font.find(chiave);
     if (i != font.end())
@@ -83,14 +83,11 @@ QString byte_leggibili(double b)
     return s + QLatin1Char(' ') + QLatin1String(unita[u]);
 }
 
-/* --- configurazione -------------------------------------------------- */
-
 static QString pulisci(const QString &s)
 {
     return s.trimmed();
 }
 
-/* "chiave = valore" -> chiave (vuota per commenti e righe strane) */
 static QString chiave_di(const QString &riga, QString *valore)
 {
     const QString r = riga.trimmed();
@@ -156,7 +153,6 @@ QString Conf::salva()
     int fd = open(tmp.constData(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0664);
     if (fd < 0)
         return QString::fromLocal8Bit(strerror(errno));
-    /* 0664 anche con la umask: il gruppo servizi deve poter riscrivere */
     fchmod(fd, 0664);
     const char *p = dati.constData();
     size_t n = (size_t)dati.size();
@@ -202,8 +198,6 @@ Esito leggi_esito(const char *nome)
     }
     return e;
 }
-
-/* --- disegno -------------------------------------------------------- */
 
 static QColor colore(QRgb c, int opa = 255)
 {
@@ -274,7 +268,7 @@ void Pannello::messaggio_esito(const Esito &e)
 void Pannello::pulsante(QPainter &p, const QString &id, const QRect &r, const QString &testo,
                         std::function<void()> fa, int stile, bool attivo)
 {
-    const bool s = attivo && fuoco_ == id;   /* col fuoco: piu' chiaro */
+    const bool s = attivo && fuoco_ == id;
     QRgb fondo = C_PANNELLO, carattere = C_BIANCO;
     if (!attivo) {
         carattere = C_SEGNAPOSTO;
@@ -388,15 +382,12 @@ void Pannello::scelta(QPainter &p, const QString &id, const QRect &r, const QStr
                     [cambia, indice](int v) { cambia(indice + v); }, nullptr, 0, nullptr, {} });
 }
 
-/* --- eventi --------------------------------------------------------- */
-
 void Pannello::disegna_tutto(QPainter &p, int w, int h)
 {
     pezzi_.clear();
     p.fillRect(0, 0, w, h, colore(C_SFONDO));
     p.setRenderHint(QPainter::Antialiasing);
     disegna(p, w, h);
-    /* dove si e' con la tastiera (i campi hanno il loro bordo) */
     if (const Pezzo *f = trova(fuoco_))
         if (f->tipo != P_CAMPO)
             bordo(p, f->r.adjusted(-3, -3, 3, 3), C_SCELTA, 2, 8);
@@ -512,7 +503,6 @@ void Pannello::keyPressEvent(QKeyEvent *e)
     tasto(k, ctrl ? QString() : e->text());
 }
 
-/* il copione: il fuoco sul pezzo (come con Tab) e il tasto che lo usa */
 void Pannello::premi(const QString &id)
 {
     const Pezzo *z = trova(id);
@@ -551,7 +541,6 @@ void Pannello::sorveglia(const QString &cartella)
             update();
         });
     }
-    /* la cartella puo' non esserci ancora: niente di male */
     const int wd = inotify_add_watch(inotify_, cartella.toLocal8Bit().constData(),
                                      IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE);
     if (wd >= 0)
@@ -575,8 +564,6 @@ void Pannello::chiedi_chiusura(bool modificata)
     }
     chiudi();
 }
-
-/* --- prova sul PC --------------------------------------------------- */
 
 void Pannello::foto(const QString &file)
 {
@@ -619,7 +606,6 @@ int Pannello::prova(const QString &copione, const QString &cartella)
         const QString r = riga.trimmed();
         if (r.isEmpty() || r.startsWith(QLatin1Char('#')))
             continue;
-        /* i pezzi di adesso */
         {
             QImage img(800, 448, QImage::Format_RGB32);
             QPainter p(&img);
@@ -661,7 +647,6 @@ int Pannello::prova(const QString &copione, const QString &cartella)
             if (!ok)
                 errori++;
         } else if (cmd == QLatin1String("esito")) {
-            /* finge lo script applica: scrive l'esito e lo fa sapere */
             const QString nome = resto.section(QLatin1Char(' '), 0, 0);
             QFile g(percorso("/run/servizi/") + nome + T(".stato"));
             if (g.open(QIODevice::WriteOnly))
@@ -682,8 +667,6 @@ int Pannello::prova(const QString &copione, const QString &cartella)
     return errori;
 }
 
-/* --- inizio --------------------------------------------------------- */
-
 int pannello_main(int argc, char **argv, const char *nome, std::function<Pannello *()> crea)
 {
     const QByteArray copione = qgetenv("HOMETERMINAL_PROVA");
@@ -697,12 +680,9 @@ int pannello_main(int argc, char **argv, const char *nome, std::function<Pannell
             return 1;
         }
         qputenv("QT_QPA_PLATFORM", "wayland");
-        /* niente barra del titolo disegnata da Qt: la finestra e'
-         * massimizzata e ha il suo pulsante Chiudi */
         qputenv("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1");
     }
 
-    /* SIGINT e SIGTERM dal signalfd, bloccati prima dei thread di Qt */
     sigset_t s;
     sigemptyset(&s);
     sigaddset(&s, SIGINT);

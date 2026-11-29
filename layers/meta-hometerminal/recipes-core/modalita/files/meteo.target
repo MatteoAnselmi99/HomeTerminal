@@ -1,4 +1,4 @@
-# Modalita' "meteo": la dashboard meteo sul display.
+# Mode "meteo": the weather dashboard on the display.
 [Unit]
 Description=HomeTerminal: modalita' meteo
 BindsTo=meteo.service

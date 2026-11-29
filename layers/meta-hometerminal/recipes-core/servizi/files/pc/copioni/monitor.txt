@@ -1,4 +1,4 @@
-# Monitor: dispositivi, richieste al demone, traffico, impostazioni
+# PC test of the Monitor window: devices, requests to the daemon, traffic.
 foto dispositivi
 tasto Giu
 premi visti

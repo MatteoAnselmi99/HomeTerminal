@@ -1,6 +1,5 @@
-/*
- * reti - indirizzo IPv4 dell'interfaccia (vedi indirizzo.h).
- */
+/* The IPv4 address of wlan0, through rtnetlink and ioctl (no external tools). */
+
 #include <arpa/inet.h>
 #include <linux/netlink.h>
 #include <linux/rtnetlink.h>
@@ -42,7 +41,7 @@ void ind_svuota(void)
 {
     char buf[4096];
     while (fd_nl >= 0 && recv(fd_nl, buf, sizeof(buf), 0) > 0)
-        ;                               /* conta solo che qualcosa e' cambiato */
+        ;
 }
 
 void ind_attuale(const char *iface, char *buf, size_t n)

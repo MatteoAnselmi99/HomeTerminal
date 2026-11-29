@@ -368,8 +368,8 @@ portano il nome del progetto (le cartelle dal 2026-11-29).
 1. Il nome esatto del pacchetto:
    `ls build/tmp/pkgdata/beaglebone-hometerminal/runtime/ | grep <nome>`.
 2. Niente LuaJIT; il layer deve essere in `bblayers.conf`.
-3. Nel sotto-pacchetto giusto di `packagegroup-pc.bb`, con un commento se
-   non è ovvio; o negli `RDEPENDS` della recipe che lo usa.
+3. Nel sotto-pacchetto giusto di `packagegroup-pc.bb` (commenti al massimo
+   3 per file, in inglese); o negli `RDEPENDS` della recipe che lo usa.
 4. Nominare ciò che arrivava per raccomandazione.
 5. `bitbake -n hometerminal-image`, poi `bitbake hometerminal-flasher`.
 6. Guardare i `.wants` del rootfs.

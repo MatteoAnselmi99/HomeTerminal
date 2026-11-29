@@ -11,6 +11,8 @@ Le tappe del progetto, dalla più recente. Il dettaglio di ogni argomento
 sta nel suo `changelog.md`; la storia completa nei `changelog.md` di ogni argomento.
 
 ## 2026-11-29
+- Commenti del codice in inglese, al massimo 3 per file e di 3 righe
+  (scelta dell'utente); il perché e le trappole restano nella wiki.
 - **Pubblicato come HomeTerminal**, progetto accademico, in un repository
   git pubblico: il layer `meta-hometerminal`, la configurazione della
   build (`build/conf`, `init-build-env`, `serve-feed`), la wiki e il

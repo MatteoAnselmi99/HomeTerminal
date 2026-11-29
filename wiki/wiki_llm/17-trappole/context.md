@@ -13,7 +13,8 @@ L'elenco completo delle trappole del progetto, con i nomi attuali. Il manuale ne
 ## Tutte le trappole
 
 Errori già fatti, o evitati per poco, con il motivo e il rimedio. Molti
-sono scritti anche nei commenti dei file che li evitano.
+dal 2026-11-29 non stanno più nei commenti del codice (al massimo 3 per
+file, brevi e in inglese): il dettaglio è qui.
 
 ### Yocto e immagine
 

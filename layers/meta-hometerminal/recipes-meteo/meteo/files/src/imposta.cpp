@@ -1,30 +1,6 @@
-/*
- * meteo-imposta - logica e disegno (vedi imposta.h).
- *
- * La finestra, 800x448 (lo schermo meno il pannello della scrivania):
- *
- *   Dashboard meteo                                  [stato]
- *   Citta'                          Anteprima           [nota]
- *   [nome da cercare      ][Cerca]  +-----------------------+
- *   Roma                            |  la dashboard, ridotta |
- *   Roma · Lazio · Italia · ...     |  con i dati scelti     |
- *   Sulla schermata, oltre a ...    +-----------------------+
- *   [x] Prossime ore   [x] UV       Tema   <  Prato  >
- *   ...                             com'e' fatto il tema
- *   Tab: passa · ...                        [Salva] [Chiudi]
- *
- * Solo tastiera (la scrivania non ha il mouse): Tab e Maiusc+Tab passano
- * da un elemento all'altro, Spazio o Invio lo usano (una casella si
- * segna o si toglie), le frecce si muovono fra le caselle e cambiano
- * tema; nella casella del nome si scrive e Invio cerca; i luoghi trovati
- * si scelgono con le frecce e Invio. Ctrl+S salva; Esc esce, ma con
- * modifiche non salvate prima avvisa. L'elemento col fuoco ha il bordo e
- * un colore piu' chiaro.
- *
- * L'anteprima e' la dashboard vera (temi.cpp), disegnata a 800x480 e
- * ridotta: si rifa' solo quando cambia qualcosa (dati, tema, citta',
- * previsioni), poi e' un'immagine pronta.
- */
+/* meteo-imposta: city search, data boxes, theme and a live preview; keyboard
+ * only (Tab, arrows, Space/Enter, Ctrl+S). Saves ~/.config/meteo.conf. */
+
 #include <QFontMetrics>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -43,7 +19,6 @@
 
 #define T(s) QStringLiteral(s)
 
-/* i colori di reti, l'altra finestra della scrivania */
 #define SFONDO 0x0b2238
 #define PANNELLO 0x12324f
 #define PANNELLO_SOPRA 0x1b4466
@@ -67,7 +42,6 @@ static QColor colore(QRgb c, int opa = 255)
     return q;
 }
 
-/* testo in un rettangolo, tagliato con "…" se non ci sta */
 static void scrivi(QPainter &p, const QRect &r, const QString &s, const QFont &f, QRgb c, int allinea)
 {
     p.setFont(f);
@@ -92,11 +66,8 @@ static void bordo(QPainter &p, const QRect &r, QRgb c, qreal spessore, qreal rag
 
 static const int SINISTRA_V = Qt::AlignLeft | Qt::AlignVCenter;
 
-/* --- inizio --------------------------------------------------------- */
-
 Imposta::Imposta(const char *file) : file_(file)
 {
-    /* come le legge il meteo: la distro e sopra il file dell'utente */
     conf_predefinita(&conf_);
     conf_leggi(&conf_, CONF_FILE);
     const bool salvate = conf_leggi(&conf_, file) == 0;
@@ -130,8 +101,6 @@ void Imposta::messaggio(const QString &s, QRgb c)
     colore_stato_ = c;
 }
 
-/* --- disposizione e disegno ----------------------------------------- */
-
 void Imposta::disponi(int w, int h)
 {
     if (w == w_ && h == h_)
@@ -141,7 +110,6 @@ void Imposta::disponi(int w, int h)
     const int lw = (w - 3 * PAD) / 2, xl = PAD, xr = 2 * PAD + lw;
     r_[E_CAMPO] = QRect(xl, 74, lw - 96, 36);
     r_[E_CERCA] = QRect(xl + lw - 88, 74, 88, 36);
-    /* le caselle in due colonne di sei, nell'ordine dei DATO_ */
     for (int i = 0; i < N_DATI; i++)
         r_[E_DATO + i] = QRect(xl + (i / 6) * (lw / 2 + 4), 196 + (i % 6) * 30, lw / 2 - 4, 28);
     r_anteprima_ = QRect(xr, 74, lw, lw * UI_A / UI_L);
@@ -193,12 +161,10 @@ void Imposta::disegna(QPainter &p, int w, int h)
         scrivi(p, r, testo, ui_font('M', 15), BIANCO, Qt::AlignCenter);
     };
 
-    /* titolo e stato */
     scrivi(p, QRect(PAD, 8, 260, 36), T("Dashboard meteo"), ui_font('M', 24), BIANCO, SINISTRA_V);
     scrivi(p, QRect(PAD + 260, 8, w - 2 * PAD - 260, 36), stato_, ui_font('R', 15), colore_stato_,
            Qt::AlignRight | Qt::AlignVCenter);
 
-    /* la citta': la casella per cercare, quella scelta sotto */
     scrivi(p, QRect(xl, 50, lw, 22), T("Città"), etichetta, GRIGIO, SINISTRA_V);
     {
         const QRect &r = r_[E_CAMPO];
@@ -208,7 +174,6 @@ void Imposta::disegna(QPainter &p, int w, int h)
         const QFont &ft = ui_font('R', 16);
         const QFontMetrics fm(ft);
         const QRect dentro = r.adjusted(10, 0, -10, 0);
-        /* se il nome e' lungo se ne vede la fine, dove si scrive */
         const QString s = fm.elidedText(campo_, Qt::ElideLeft, dentro.width() - 4);
         if (campo_.isEmpty())
             scrivi(p, dentro, T("Scrivi il nome, poi Invio"), ft, SEGNAPOSTO, SINISTRA_V);
@@ -219,8 +184,6 @@ void Imposta::disegna(QPainter &p, int w, int h)
                        r.height() - 16, colore(SCELTA));
     }
     pulsante(E_CERCA, T("Cerca"), false);
-    /* la citta' scelta, le coordinate a destra, sotto dov'e' (solo dopo
-     * una ricerca: nel file ci sono nome e coordinate) */
     const QString coordinate = T("%1 %2 · %3 %4")
                                    .arg(ui_num(fabs(conf_.latitudine), 4, ""), conf_.latitudine < 0 ? T("S") : T("N"),
                                         ui_num(fabs(conf_.longitudine), 4, ""),
@@ -231,7 +194,6 @@ void Imposta::disegna(QPainter &p, int w, int h)
     scrivi(p, QRect(xl + lw - lc, 116, lc, 28), coordinate, piccolo, GRIGIO, Qt::AlignRight | Qt::AlignVCenter);
     scrivi(p, QRect(xl, 144, lw, 20), dove_, piccolo, GRIGIO, SINISTRA_V);
 
-    /* i dati: caselle */
     scrivi(p, QRect(xl, 170, lw, 22), T("Sulla schermata, oltre a città, ora e tempo di adesso"), etichetta,
            GRIGIO, SINISTRA_V);
     for (int i = 0; i < N_DATI; i++) {
@@ -255,7 +217,6 @@ void Imposta::disegna(QPainter &p, int w, int h)
                QString::fromUtf8(conf_titolo_dato(i)), ui_font('R', 15), si ? BIANCO : GRIGIO, SINISTRA_V);
     }
 
-    /* l'anteprima e il tema */
     static const char *const note[] = {
         "senza dati", "con gli ultimi dati del meteo", "scarico i dati...",
         "con i dati appena scaricati", "senza dati: la rete c'è? Riprovo",
@@ -295,18 +256,15 @@ void Imposta::disegna(QPainter &p, int w, int h)
         p.drawText(QRect(xr, a.bottom() + 8, lw, 40), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, d);
     }
 
-    /* in fondo: i tasti e i pulsanti */
     scrivi(p, QRect(PAD, h - PAD - 36, r_[E_SALVA].x() - 2 * PAD, 36),
            T("Tab: passa · Spazio: segna · Invio: cerca · Ctrl+S: salva · Esc: esci"), piccolo, GRIGIO,
            SINISTRA_V);
     pulsante(E_SALVA, T("Salva"), modificata());
     pulsante(E_CHIUDI, T("Chiudi"), false);
 
-    /* dove si e' con la tastiera (la casella del nome ha il suo bordo) */
     if (fuoco_ != E_CAMPO)
         bordo(p, r_[fuoco_].adjusted(-3, -3, 3, 3), SCELTA, 2, 8);
 
-    /* i luoghi trovati, sopra il resto */
     if (tendina_) {
         const int n = std::min((int)elenco_.size(), MAX_LUOGHI);
         const QRect tutto(r_luoghi_[0].topLeft(), r_luoghi_[n - 1].bottomRight());
@@ -325,8 +283,6 @@ void Imposta::disegna(QPainter &p, int w, int h)
         }
     }
 }
-
-/* --- eventi --------------------------------------------------------- */
 
 void Imposta::premi(int e)
 {
@@ -370,7 +326,7 @@ void Imposta::tasto(int k, const QString &testo)
         case TASTO_GIU: scelto_ = (scelto_ + 1) % n; aggiorna(); return;
         case TASTO_INVIO: scegli(scelto_); return;
         case TASTO_ESC: tendina_ = false; aggiorna(); return;
-        default: tendina_ = false; break;      /* si continua a scrivere */
+        default: tendina_ = false; break;
         }
     }
     switch (k) {
@@ -409,7 +365,6 @@ void Imposta::tasto(int k, const QString &testo)
         if (fuoco_ == E_TEMA_PREC || fuoco_ == E_TEMA_SUCC) {
             cambia_tema(v);
         } else if (fuoco_ >= E_DATO && fuoco_ < E_DATO + N_DATI) {
-            /* fra le due colonne di caselle */
             const int d = fuoco_ - E_DATO + 6 * v;
             if (d >= 0 && d < N_DATI)
                 fuoco_ = E_DATO + d;
@@ -425,7 +380,6 @@ void Imposta::tasto(int k, const QString &testo)
         aggiorna();
         break;
     default:
-        /* una lettera fuori dalla casella del nome: si va li' a scrivere */
         if (!testo.isEmpty() && testo.at(0).isLetter()) {
             fuoco_ = E_CAMPO;
             campo_ += testo;
@@ -433,8 +387,6 @@ void Imposta::tasto(int k, const QString &testo)
         }
     }
 }
-
-/* --- citta' ---------------------------------------------------------- */
 
 void Imposta::avvia_ricerca()
 {
@@ -461,8 +413,6 @@ void Imposta::luoghi(const QByteArray &json)
         const QString nome = o.value(QLatin1String("name")).toString();
         if (!la.isDouble() || !lo.isDouble() || nome.isEmpty())
             continue;
-        /* per distinguere i luoghi con lo stesso nome: provincia, regione,
-         * nazione (le voci che ci sono e non ripetono il nome) */
         QStringList dove;
         for (const char *k : { "admin2", "admin1", "country" }) {
             const QString s = o.value(QLatin1String(k)).toString();
@@ -498,14 +448,12 @@ void Imposta::scegli(int i)
     if (i < 0 || i >= elenco_.size())
         return;
     const Luogo l = elenco_[i];
-    /* nel campo di 64 byte, senza tagliare a meta' una lettera UTF-8 */
     const QByteArray u = l.nome.toUtf8();
     int n = std::min((int)u.size(), (int)sizeof(conf_.citta) - 1);
     while (n > 0 && n < u.size() && ((unsigned char)u[n] & 0xc0) == 0x80)
         n--;
     memcpy(conf_.citta, u.constData(), n);
     conf_.citta[n] = '\0';
-    /* quattro decimali, come nel file: una decina di metri */
     conf_.latitudine = std::round(l.lat * 1e4) / 1e4;
     conf_.longitudine = std::round(l.lon * 1e4) / 1e4;
     dove_ = l.dove;
@@ -513,7 +461,6 @@ void Imposta::scegli(int i)
     tendina_ = false;
     fuoco_ = E_CAMPO;
 
-    /* le previsioni di prima sono dell'altra citta' */
     memset(&dati_, 0, sizeof(dati_));
     prev_.clear();
     aria_.clear();
@@ -544,7 +491,6 @@ void Imposta::previsioni(const QByteArray &prev, const QByteArray &aria)
 
 void Imposta::previsioni_fallite()
 {
-    /* un aggiornamento fallito dopo uno riuscito non toglie i dati */
     if (stato_dati_ == DATI_NUOVI)
         return;
     stato_dati_ = DATI_FALLITI;
@@ -560,11 +506,6 @@ void Imposta::cambia_tema(int verso)
     aggiorna();
 }
 
-/* --- salvare e uscire ------------------------------------------------ */
-
-/* Dopo un cambio di citta' la cache del meteo e' dell'altra: le
- * previsioni scaricate qui per l'anteprima la sostituiscono (il menu le
- * mostra subito), altrimenti si toglie e il meteo la riscarica. */
 void Imposta::aggiorna_cache()
 {
     const QByteArray d = meteo_cartella_cache().toLocal8Bit();

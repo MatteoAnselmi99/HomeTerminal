@@ -1,5 +1,4 @@
-# Firewall: acceso con gateway e DHCP, un dispositivo bloccato, porte,
-# servizi della scheda
+# PC test of the Firewall window: gateway and DHCP, a blocked device, ports.
 foto spento
 premi acceso
 premi gateway

@@ -1,3 +1,5 @@
+# foot, the desktop terminal. terminfo off and TERM=xterm-256color, which
+# the board already knows.
 SUMMARY = "foot - terminale Wayland leggero, disegnato con la CPU (pixman)"
 DESCRIPTION = "Il terminale della scrivania della modalita' PC (dal \
 2026-10-25, al posto di weston-terminal): e' veloce senza GPU, con \
@@ -16,11 +18,6 @@ DEPENDS = " \
 "
 inherit meson pkgconfig
 
-# - terminfo spento e TERM=xterm-256color: la voce "foot" la porterebbe
-#   foot e anche ncurses (conflitto fra pacchetti); xterm-256color c'e'
-#   gia' e va bene per i programmi della modalita' PC
-# - niente temi, test, man page, utmp; niente grapheme clustering
-#   (vuole libutf8proc)
 EXTRA_OEMESON = " \
     -Ddocs=disabled \
     -Dthemes=false \
@@ -31,16 +28,11 @@ EXTRA_OEMESON = " \
     -Dutmp-backend=none \
 "
 
-# zsh e fish non ci sono: via i loro completamenti. Via anche il foot.ini
-# di esempio: quello della stazione lo mette pc-grafica nello
-# stesso posto (/etc/xdg/foot/foot.ini).
 do_install:append() {
     rm -rf ${D}${datadir}/zsh ${D}${datadir}/fish
     rm -f ${D}${sysconfdir}/xdg/foot/foot.ini
 }
 
-# il server e il client (footclient) servono entrambi; i file .desktop e
-# le icone non danno fastidio; i completamenti di bash si'
 FILES:${PN} += "${datadir}/applications ${datadir}/icons ${datadir}/foot \
                 ${datadir}/bash-completion \
                 ${systemd_user_unitdir}"

@@ -1,11 +1,5 @@
-/*
- * meteo - download da Open-Meteo (vedi rete.h).
- *
- * Due servizi, entrambi senza chiave e solo in https:
- *   api.open-meteo.com              previsioni (adesso, 24 ore, 7 giorni)
- *   air-quality-api.open-meteo.com  qualita' dell'aria e pollini
- * Conta solo il primo: se l'aria non arriva si tiene l'ultima buona.
- */
+/* HTTPS requests to Open-Meteo with QtNetwork, with a transfer timeout. */
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -40,7 +34,6 @@ Rete::Rete(double lat, double lon, const QString &cache, bool aria)
         "sulphur_dioxide,carbon_monoxide,alder_pollen,birch_pollen,grass_pollen,"
         "mugwort_pollen,olive_pollen,ragweed_pollen",
         lat, lon);
-    /* senza aria e pollini sulla schermata il secondo servizio non serve */
     if (!aria)
         url_aria_.clear();
     if (!cartella_.isEmpty())
@@ -51,13 +44,10 @@ Rete::Rete(double lat, double lon, const QString &cache, bool aria)
 
 void Rete::avvia()
 {
-    /* All'avvio, se c'e', l'ultima risposta salvata: lo schermo non resta
-     * vuoto mentre si aspetta la rete. */
     time_t quando = 0;
     const QByteArray prev = leggi("previsioni.json", &quando);
     aria_buona_ = leggi("aria.json", nullptr);
     if (!prev.isEmpty() && !meteo_stesso_luogo(prev, lat_, lon_)) {
-        /* di un'altra citta': si aspettano i dati nuovi */
         aria_buona_.clear();
     } else if (!prev.isEmpty()) {
         ultimo_ok = quando;
@@ -75,7 +65,6 @@ static QNetworkRequest richiesta(const QString &url)
     return r;
 }
 
-/* La risposta solo se HTTP 200 e JSON con "current". */
 static QByteArray valida(QNetworkReply *r)
 {
     const int http = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -159,7 +148,6 @@ void Rete::salva(const char *nome, const QByteArray &dati)
 {
     if (cartella_.isEmpty())
         return;
-    /* scritto accanto e poi rinominato: il menu non legge mai mezzo file */
     QSaveFile f(cartella_ + QLatin1Char('/') + QLatin1String(nome));
     if (f.open(QIODevice::WriteOnly) && f.write(dati) == dati.size())
         f.commit();

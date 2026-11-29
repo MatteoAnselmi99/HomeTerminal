@@ -27,6 +27,8 @@ In sintesi:
   eMMC e non riavvii la scheda (lo fa l'utente).
 - Codice C e C++: syscall dirette, niente programmi esterni, niente
   attese attive, Qt solo QtGui e QtNetwork.
+- Commenti nel codice in inglese, al massimo 3 per file, di al massimo 3
+  righe (dal 2026-11-29); wiki e manuale in italiano.
 - **Niente nome del progetto nei nomi che finiscono sulla scheda** (dal
   2026-11-23); "custom" dove il nome resterebbe vuoto o in conflitto.
 - Segreti mai in git: chiavi in `crypto/`, password e indirizzi in

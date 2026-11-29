@@ -1,26 +1,5 @@
-/*
- * hometerminal.its - Image Tree Source per HomeTerminal (BeagleBone Black)
- *
- * Un unico FIT image (.itb) che comprende:
- *   - kernel  (zImage)
- *   - device tree della scheda (board.dtb: boot-hometerminal.bb ci copia il
- *     dtb scelto da HOMETERMINAL_DTB_NAME, per la Rev D
- *     am335x-boneblack-revd.dtb)
- *   - script-1: la logica di boot (boot.cmd), eseguita dal boot.scr
- *     esterno con "source ${fit_addr_r}#conf-1"
- *
- * La configurazione conf-1 e' firmata RSA con la chiave
- * hometerminal-fit-key: la parte pubblica sta in tutti i device tree di
- * u-boot.img (hometerminal-fit-key.dtsi, generato nel bbappend di
- * u-boot-bb.org), con required = "conf", e source e bootm rifiutano
- * un FIT con firma non valida.
- *
- * Build:
- *   mkimage -k <keydir> -f hometerminal.its custom.itb
- * (richiede che zImage, board.dtb e boot.cmd siano nella
- * stessa directory da cui si lancia mkimage: i path in /incbin/()
- * sono relativi alla working directory di mkimage).
- */
+/* FIT image source: kernel, board.dtb and boot script. conf-1 is signed
+ * (sha256, rsa2048); U-Boot holds the key as required and refuses the rest. */
 
 /dts-v1/;
 

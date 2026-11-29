@@ -1,6 +1,5 @@
-/*
- * giochi - record (vedi record.h).
- */
+/* High scores: one small file per game under ~/.local/share/giochi. */
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>

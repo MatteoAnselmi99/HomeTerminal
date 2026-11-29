@@ -1,3 +1,4 @@
+# fcft, the font library of foot, minimal: no SVG glyphs (colour emoji).
 SUMMARY = "fcft - caratteri per programmi che disegnano con pixman (per foot)"
 HOMEPAGE = "https://codeberg.org/dnkl/fcft"
 LICENSE = "MIT"
@@ -9,9 +10,6 @@ SRCREV = "38de2ae450df667ac71ba4811fe535aa1954a217"
 DEPENDS = "tllist fontconfig freetype pixman"
 inherit meson pkgconfig
 
-# Il minimo per un terminale: niente glifi SVG (emoji a colori), niente
-# shaping con harfbuzz e utf8proc (libutf8proc non c'e' nei layer),
-# niente man page (scdoc).
 EXTRA_OEMESON = " \
     -Dsvg-backend=none \
     -Dgrapheme-shaping=disabled \

@@ -1,17 +1,6 @@
-/*
- * onda - i quattro LED utente della BeagleBone (USR0..USR3,
- * vicino al connettore Ethernet) accesi uno alla volta in sequenza, avanti
- * e indietro, come un'onda: 0 1 2 3 2 1 0 1 ...
- *
- *   onda [millisecondi per passo]      (predefinito 120)
- *
- * Gira finche' non arriva SIGTERM o SIGINT, poi spegne i LED ed esce con
- * 0. Il chiamante (scrivi, il flasher) decide lo stato finale dei LED.
- *
- * Solo syscall: il trigger di ogni LED a "none" e la luminosita' con
- * pwrite su sysfs, un timerfd per il passo, un signalfd per i segnali, un
- * poll() che aspetta tutti e due: nessuna attesa attiva.
- */
+/* LED wave on the four user LEDs while the eMMC is written
+ * (sysfs, timerfd and signalfd: no busy loops). */
+
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -40,7 +29,6 @@ static int scrivi(const char *percorso, const char *valore)
 
 static void accendi(int i, int acceso)
 {
-    /* un LED che non risponde non ferma gli altri */
     if (luce[i] >= 0 && pwrite(luce[i], acceso ? "1" : "0", 1, 0) != 1)
         return;
 }
@@ -54,7 +42,6 @@ int main(int argc, char **argv)
     if (passo_ms < 20 || passo_ms > 5000)
         passo_ms = 120;
 
-    /* niente piu' heartbeat, mmc, cpu: i LED li comanda questo programma */
     for (int i = 0; i < N_LED; i++) {
         snprintf(p, sizeof(p), BASE "%d/trigger", i);
         scrivi(p, "none");
@@ -85,7 +72,6 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    /* 0 1 2 3 2 1, poi da capo: l'onda va e torna */
     int fase = 0, prima = -1;
     for (;;) {
         struct pollfd f[2] = { { tfd, POLLIN, 0 }, { sfd, POLLIN, 0 } };

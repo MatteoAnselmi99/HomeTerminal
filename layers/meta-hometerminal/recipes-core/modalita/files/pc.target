@@ -1,9 +1,5 @@
-# Modalita' "PC": sul display la scrivania grafica con i terminali
-# (pc-grafica.service: Weston, entrato da solo come utente). Se la
-# grafica non parte, il suo OnFailure= apre il login di testo
-# (getty@tty1), che la sua aggiunta in getty@tty1.service.d lega
-# anch'esso a questo target. getty@tty1 non parte da solo all'avvio
-# (10-custom.preset).
+# Mode "pc": the Weston desktop on the display (pc-grafica.service);
+# if it fails, the text login on tty1.
 [Unit]
 Description=HomeTerminal: modalita' PC (scrivania grafica sul display)
 Wants=pc-grafica.service

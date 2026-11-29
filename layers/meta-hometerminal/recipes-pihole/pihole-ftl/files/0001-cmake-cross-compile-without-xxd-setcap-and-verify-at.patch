@@ -31,7 +31,7 @@ index 1a9ad2e..2441f9d 100644
          COMMAND mv $<TARGET_FILE:pihole-FTL>.tmp $<TARGET_FILE:pihole-FTL>
          )
  
-@@ -616,8 +616,6 @@ add_custom_command(TARGET pihole-FTL POST_BUILD COMMENT "Appending sha256sum to
+@@ -616,8 +616,3 @@ add_custom_command(TARGET pihole-FTL POST_BUILD COMMENT "Appending sha256sum to
  install(TARGETS pihole-FTL
          RUNTIME DESTINATION bin
          PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
@@ -40,9 +40,6 @@ index 1a9ad2e..2441f9d 100644
 -install(CODE "execute_process(COMMAND ${SETCAP} CAP_NET_BIND_SERVICE,CAP_NET_RAW,CAP_NET_ADMIN,CAP_SYS_NICE,CAP_CHOWN,CAP_SYS_TIME+eip \${CMAKE_INSTALL_PREFIX}/bin/pihole-FTL)")
 -# ... and verify the binary integrity
 -install(CODE "execute_process(COMMAND \${CMAKE_INSTALL_PREFIX}/bin/pihole-FTL verify)")
-+# Cross build: no setcap and no "pihole-FTL verify" at install time (the
-+# binary is for the target, and the capabilities come from the systemd
-+# unit, AmbientCapabilities=).
 diff --git a/src/hex2bin.py b/src/hex2bin.py
 new file mode 100644
 index 0000000..0f6fe80

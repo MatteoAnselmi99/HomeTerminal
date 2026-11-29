@@ -1,23 +1,5 @@
-/*
- * pong - il ping-pong per la stazione (un gioco di giochi.c, vedi
- * gioco.h), come il Pong di Atari del 1972:
- *   - bianco su nero, rete tratteggiata al centro, punteggi grandi in
- *     alto, sponde in alto e in basso su cui la palla rimbalza;
- *   - la racchetta e' divisa in 8 parti: la palla torna dritta se prende
- *     le due centrali, sempre piu' inclinata verso le punte;
- *   - la palla accelera dopo 4 e dopo 12 colpi nello stesso scambio;
- *   - le racchette non arrivano fino in cima (come nell'originale, resta
- *     un piccolo spazio sotto la sponda);
- *   - vince chi arriva a 11.
- * Dopo un punto la palla riparte dal centro verso chi l'ha perso.
- *
- * Un giocatore contro il computer (frecce su/giu' o W/S, racchetta a
- * sinistra) o due giocatori sulla stessa tastiera (W/S a sinistra, frecce
- * a destra); si sceglie sul titolo. Il computer segue la palla piu' piano
- * della palla veloce e con un piccolo errore a ogni colpo: si puo'
- * battere. Il "record" sono le partite vinte contro il computer, in
- * ~/.local/share/giochi/pong.record.
- */
+/* Ping-pong (Pong, Atari 1972): one player against the computer, or two. */
+
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -26,25 +8,25 @@
 #include "grafica.h"
 #include "record.h"
 
-#define SPONDA 8                        /* altezza delle sponde */
-#define R_L 12                          /* racchetta */
-#define R_A 64                          /* 8 parti da 8 */
-#define R_X0 48                         /* x delle due racchette */
+#define SPONDA 8
+#define R_L 12
+#define R_A 64
+#define R_X0 48
 #define R_X1 (SCHERMO_L - 48 - R_L)
-#define R_YMIN (SPONDA + 24)            /* non arriva in cima */
+#define R_YMIN (SPONDA + 24)
 #define R_YMAX (SCHERMO_A - SPONDA - R_A)
-#define P 12                            /* lato della palla */
+#define P 12
 #define VEL_RACCHETTA 7
 #define VEL_COMPUTER 5
 #define PUNTI_VITTORIA 11
-#define F 256                           /* virgola fissa per la palla */
+#define F 256
 
 enum { TITOLO, SERVIZIO, GIOCO, FINE };
 
 static int stato, timer, pausa, due_giocatori, scelta_modo;
 static int punti[2], vinte;
-static int ry[2];                       /* y delle racchette */
-static int bx, by, vx, vy;              /* palla, in 1/256 di pixel */
+static int ry[2];
+static int bx, by, vx, vy;
 static int colpi, verso_servizio, errore;
 static unsigned long tic;
 static unsigned int seme = 1;
@@ -57,7 +39,6 @@ static unsigned int caso(void)
     return seme;
 }
 
-/* velocita' orizzontale secondo i colpi dello scambio: 4, 5,5, 7 pixel */
 static int velocita(void)
 {
     return colpi < 4 ? 4 * F : colpi < 12 ? 11 * F / 2 : 7 * F;
@@ -104,10 +85,9 @@ static void computer(void)
         muovi_racchetta(1, -1, VEL_COMPUTER);
 }
 
-/* la palla contro la racchetta i: rimbalza con l'angolo della parte presa */
 static void rimbalzo(int i)
 {
-    static const int inclinazione[8] = { -12, -8, -4, 0, 0, 4, 8, 12 };  /* decimi di vx */
+    static const int inclinazione[8] = { -12, -8, -4, 0, 0, 4, 8, 12 };
     int y = by / F + P / 2 - ry[i];
     int parte = y < 0 ? 0 : y >= R_A ? 7 : y / 8;
     colpi++;
@@ -115,7 +95,7 @@ static void rimbalzo(int i)
     vx = i == 0 ? v : -v;
     vy = v * inclinazione[parte] / 10;
     bx = (i == 0 ? R_X0 + R_L : R_X1 - P) * F;
-    if (i == 0)                         /* il computer sbaglia un po' a ogni colpo */
+    if (i == 0)
         errore = (int)(caso() % 57) - 28;
 }
 
@@ -136,11 +116,11 @@ static void muovi_palla(void)
     else if (vx > 0 && x + P >= R_X1 && x <= R_X1 + R_L && y + P >= ry[1] && y <= ry[1] + R_A)
         rimbalzo(1);
 
-    int chi = x + P < 0 ? 1 : x > SCHERMO_L ? 0 : -1;   /* chi fa punto */
+    int chi = x + P < 0 ? 1 : x > SCHERMO_L ? 0 : -1;
     if (chi < 0)
         return;
     punti[chi]++;
-    verso_servizio = chi == 0 ? 1 : -1;  /* verso chi ha perso il punto */
+    verso_servizio = chi == 0 ? 1 : -1;
     if (punti[chi] >= PUNTI_VITTORIA) {
         stato = FINE;
         timer = 300;
@@ -172,7 +152,6 @@ static void passo(const tasti_t *t)
             stato = TITOLO;
         return;
     }
-    /* racchette (anche durante il servizio) */
     if (due_giocatori) {
         muovi_racchetta(0, t->tasto_s - t->tasto_w, VEL_RACCHETTA);
         muovi_racchetta(1, t->giu - t->su, VEL_RACCHETTA);
@@ -188,8 +167,6 @@ static void passo(const tasti_t *t)
     }
     muovi_palla();
 }
-
-/* --- disegno ---------------------------------------------------------- */
 
 static void nero(tela_t *t)
 {
@@ -261,8 +238,6 @@ static void disegna(tela_t *t)
         centrato(t, 222, 4, bianco, "PAUSA");
     }
 }
-
-/* --- il gioco per giochi.c ------------------------------------------- */
 
 static void entra(void)
 {

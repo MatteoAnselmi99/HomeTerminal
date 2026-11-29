@@ -1,21 +1,6 @@
-/*
- * giochi - la stazione giochi: la scelta del gioco e i giochi,
- * in un solo programma (vedi gioco.h).
- *
- *   giochi            la scelta del gioco
- *   giochi <id>       subito quel gioco (invaders, tetris, pacman, pong)
- *   <id>              lo stesso (collegamenti installati dal Makefile)
- *
- * Un solo programma, e non uno per gioco lanciato dalla scelta: la scheda
- * video si apre una volta sola, passare da un gioco all'altro non cambia
- * il "padrone" del display ne' il modo video (vedi la wiki, 17-trappole: i
- * passaggi fra programmi DRM sono il momento delicato).
- *
- * Tasti nella scelta: frecce su/giu' (o sinistra/destra) scelgono, Invio o
- * Spazio aprono il gioco, Esc torna al menu delle modalita' (uscita 10).
- * Dentro un gioco Esc torna alla scelta; se il gioco e' stato aperto da
- * solo, al menu delle modalita'.
- */
+/* giochi: game chooser and main loop. Exactly 60 steps per second from the
+ * clock, whatever the display refresh; Esc goes back to the chooser, then the menu. */
+
 #define _POSIX_C_SOURCE 200809L
 #include <signal.h>
 #include <stdio.h>
@@ -52,8 +37,6 @@ static void segnale(int s)
     fine = 1;
 }
 
-/* --- la scelta del gioco --------------------------------------------- */
-
 static int scelto, scelta_da_fare;
 static int record[N_GIOCHI];
 
@@ -64,7 +47,6 @@ static void scelta_entra(void)
     scelta_da_fare = 2;
 }
 
-/* il gioco da aprire, o -1 */
 static int scelta_passo(const tasti_t *t)
 {
     int prima = scelto;
@@ -77,7 +59,6 @@ static int scelta_passo(const tasti_t *t)
     return t->invio || t->fuoco ? scelto : -1;
 }
 
-/* Si ridisegna solo quando cambia la scelta (due volte: due buffer). */
 static void scelta_disegna(tela_t *t)
 {
     const uint16_t azzurro = rgb(80, 220, 255), bianco = rgb(255, 255, 255),
@@ -109,8 +90,6 @@ static void scelta_disegna(tela_t *t)
     tela_testo(t, (SCHERMO_L - testo_largo(aiuto, 2)) / 2, 446, 2, grigio, aiuto);
 }
 
-/* --- il ritmo e i tasti ---------------------------------------------- */
-
 #ifndef HOMETERMINAL_PC
 static double adesso(void)
 {
@@ -120,9 +99,6 @@ static double adesso(void)
 }
 #endif
 
-/* I tasti letti in un fotogramma si sommano a quelli non ancora usati:
- * con il display a 66 Hz e il gioco a 60 passi, un fotogramma ogni tanto
- * non ha nessun passo, e una pressione non deve perdersi. */
 static void accumula(tasti_t *in_attesa, const tasti_t *letti)
 {
     in_attesa->sinistra = letti->sinistra;
@@ -213,7 +189,7 @@ int main(int argc, char **argv)
         prima = ora;
         int passi = (int)(resto * PASSI_AL_SECONDO);
         resto -= (double)passi / PASSI_AL_SECONDO;
-        if (passi > 4) {            /* dopo un'attesa lunga non si rincorre */
+        if (passi > 4) {
             passi = 4;
             resto = 0;
         }

@@ -1,3 +1,5 @@
+# neovim with PUC Lua 5.1: LuaJIT does not build on this host (no multilib).
+# The bundled Lua dependencies are built natively and for the target.
 SUMMARY = "Neovim - editor di testo derivato da Vim"
 DESCRIPTION = "Neovim con interprete PUC Lua 5.1 e i parser tree-sitter \
 che upstream distribuisce insieme all'editor (c, lua, vim, vimdoc, \
@@ -5,8 +7,6 @@ query, markdown)."
 HOMEPAGE = "https://neovim.io"
 SECTION = "console/utils"
 
-# Apache-2.0 e Vim: neovim. MIT: Lua 5.1, lpeg, lua-compat-5.3 e i
-# parser tree-sitter. luv e' Apache-2.0 anche lui.
 LICENSE = "Apache-2.0 & Vim & MIT"
 LIC_FILES_CHKSUM = " \
     file://LICENSE.txt;md5=05b485c2880cb0b3d7dc27f07456ace1 \
@@ -22,32 +22,6 @@ LIC_FILES_CHKSUM = " \
     file://bundled/ts-markdown/LICENSE;md5=f7314d574b0c64fe08b05298f291b604 \
 "
 
-# =====================================================================
-# PERCHE' PUC LUA 5.1 E NON LUAJIT
-# =====================================================================
-# Upstream preferisce LuaJIT, ma LuaJIT per un bersaglio a 32 bit va
-# costruito con un compilatore host a 32 bit (HOST_CC="gcc -m32"): la
-# recipe di meta-oe aggiunge -m32 e sull'host di build manca la
-# multilib (libc6-dev-i386, lib32gcc). PUC Lua 5.1 e' l'alternativa che
-# neovim supporta ufficialmente (PREFER_LUA), e non chiede niente
-# all'host. Si perde: velocita' del JIT, e i plugin che usano "ffi" o
-# "jit" (pochi). Per tornare a LuaJIT serve la multilib sull'host, poi
-# PREFER_LUA=OFF e DEPENDS su luajit.
-#
-# =====================================================================
-# DIPENDENZE INCORPORATE
-# =====================================================================
-# Lua 5.1, lpeg e luv (con lua-compat-5.3) non esistono come recipe nei
-# layer, e servono solo come librerie statiche dentro l'eseguibile di
-# neovim: e' lo stesso modo in cui le usa upstream (cmake.deps). Si
-# scaricano qui, nelle stesse versioni di cmake.deps/deps.txt, e si
-# compilano in do_configure (sotto), perche' il CMake di neovim deve
-# gia' trovarle quando parte.
-#
-# Da GitHub si scarica con git e tag, non con gli archivi
-# .../archive/v<versione>.tar.gz: il QA di openembedded-core li rifiuta
-# (src-uri-bad), perche' GitHub li rigenera e lo sha256 puo' cambiare.
-# tag= fa verificare a bitbake che SRCREV sia davvero quel tag.
 GH = "git://github.com"
 GHP = "protocol=https;nobranch=1"
 BUNDLE = "${BP}/bundled"
@@ -82,17 +56,6 @@ inherit cmake pkgconfig
 
 DEPENDS = "libuv utf8proc tree-sitter"
 
-# =====================================================================
-# CROSS-COMPILE: LA META' CHE GIRA SULL'HOST
-# =====================================================================
-# Durante la build neovim esegue codice suo:
-#   - generatori Lua (header C, metadati dell'API) caricati da un
-#     interprete Lua 5.1 insieme al modulo C "nlua0" (mpack + lpeg);
-#   - l'eseguibile nvim stesso, per generare i tag dell'help.
-# Compilati per ARM non girerebbero sull'host. Li fornisce neovim-native
-# (questa stessa recipe, classe native), e qui si passano i percorsi:
-# NLUA0_HOST_PRG e NVIM_HOST_PRG sono le variabili che il CMake di
-# upstream prevede apposta per il cross-compile.
 DEPENDS:append:class-target = " neovim-native unibilium"
 
 BUNDLED = "${B}/bundled"
@@ -109,20 +72,7 @@ EXTRA_OECMAKE = " \
     -DENABLE_LIBINTL=OFF \
     -DENABLE_TRANSLATIONS=OFF \
 "
-# CMAKE_BUILD_TYPE va dato: senza, il CMake di neovim sceglie Debug.
-# LTO spento: col compilatore cross allunga molto il link e non porta
-# niente di misurabile su un editor.
 
-# La versione native serve solo alla build (generatori e helptags): niente
-# interfaccia da terminale, quindi niente unibilium.
-#
-# iconv.h e libm nella build native sono quelli della glibc dell'host,
-# che compilatore e linker trovano da soli; ma il toolchain file di
-# cmake.bbclass confina le ricerche di CMake al sysroot native, dove non
-# ci sono, e FindIconv/FindLua falliscono. Si danno a mano: una cartella
-# di include valida, e -lm come opzione del linker. Il ":STRING" serve:
-# senza tipo, find_library tratta il valore come FILEPATH e lo fa
-# diventare <cartella di build>/-lm, un file che ninja cerca e non trova.
 EXTRA_OECMAKE:append:class-native = " \
     -DENABLE_UNIBILIUM=OFF \
     -DLUA_PRG=${BUNDLED}/bin/lua5.1 \
@@ -130,10 +80,6 @@ EXTRA_OECMAKE:append:class-native = " \
     -DLUA_MATH_LIBRARY:STRING=-lm \
 "
 
-# COMPILE_LUA=OFF: i sorgenti Lua incorporati nell'eseguibile andrebbero
-# precompilati in bytecode dall'interprete dell'HOST, e il bytecode di
-# PUC Lua non e' portabile fra architetture con size_t diverso (x86_64
-# contro ARM a 32 bit). Restano testo, e si compilano all'avvio.
 EXTRA_OECMAKE:append:class-target = " \
     -DLUA_PRG=${STAGING_BINDIR_NATIVE}/nvim-lua5.1 \
     -DLUA_GEN_PRG=${STAGING_BINDIR_NATIVE}/nvim-lua5.1 \
@@ -142,17 +88,9 @@ EXTRA_OECMAKE:append:class-target = " \
     -DCOMPILE_LUA=OFF \
 "
 
-# Lua 5.1 + lpeg + luv come librerie statiche in ${BUNDLED}. Con i CC,
-# CFLAGS e LDFLAGS della classe corrente: le stesse righe producono la
-# versione host per neovim-native e quella ARM per neovim.
 build_bundled_lua () {
     install -d ${BUNDLED}/include/luv ${BUNDLED}/lib ${BUNDLED}/bin ${BUNDLED}/obj
 
-    # Lua 5.1.5. Il bersaglio "linux" del Makefile vorrebbe readline: le
-    # due macro sotto sono quello che resta di LUA_USE_LINUX senza
-    # readline (stessa scelta di cmake.deps/cmake/BuildLua.cmake).
-    # LUA_ROOT a ${prefix}: i moduli Lua si cercano in /usr, non in
-    # /usr/local.
     cp -r ${S}/bundled/lua/src ${BUNDLED}/lua-src
     sed -i -e 's|^\(#define LUA_ROOT[[:space:]]*"\)/usr/local/|\1${prefix}/|' \
         ${BUNDLED}/lua-src/luaconf.h
@@ -166,15 +104,12 @@ build_bundled_lua () {
     install -m 0644 ${BUNDLED}/lua-src/liblua.a ${BUNDLED}/lib/liblua5.1.a
     install -m 0755 ${BUNDLED}/lua-src/lua ${BUNDLED}/bin/lua5.1
 
-    # lpeg 1.1.0
     for f in ${S}/bundled/lpeg/*.c; do
         ${CC} ${CFLAGS} -fPIC -w -I${BUNDLED}/include \
             -c $f -o ${BUNDLED}/obj/lpeg-$(basename $f .c).o
     done
     ${AR} rcs ${BUNDLED}/lib/liblpeg.a ${BUNDLED}/obj/lpeg-*.o
 
-    # luv: src/luv.c include tutti gli altri .c, e compat-5.3.h senza
-    # COMPAT53_PREFIX si porta dietro compat-5.3.c come funzioni static.
     ${CC} ${CFLAGS} -fPIC -w -DLUA_USE_DLOPEN \
         -I${BUNDLED}/include -I${S}/bundled/lua-compat53/c-api \
         -c ${S}/bundled/luv/src/luv.c -o ${BUNDLED}/obj/luv.o
@@ -184,9 +119,6 @@ build_bundled_lua () {
     done
 }
 
-# I parser tree-sitter che upstream installa con neovim. Senza, l'help
-# (:help), i file Lua e markdown aprono con un errore: i loro ftplugin
-# chiamano vim.treesitter.start().
 build_parser () {
     ${CC} ${CFLAGS} -fPIC -w -shared ${LDFLAGS} -I$2 $2/*.c \
         -o ${BUNDLED}/parser/$1.so
@@ -201,16 +133,6 @@ build_bundled_parsers () {
     build_parser markdown_inline ${S}/bundled/ts-markdown/tree-sitter-markdown-inline/src
 }
 
-# In do_configure e non in do_compile: il CMake di neovim deve trovare
-# header e librerie gia' alla configurazione (FindLua legge la versione
-# da lua.h). ${B} viene svuotata all'inizio di do_configure
-# (cleandirs di cmake.bbclass), quindi si ricompilano ogni volta,
-# coerenti col resto.
-#
-# Un solo prepend, con la scelta dentro: con un do_configure:prepend e
-# un do_configure:prepend:class-target separati bitbake li mette in un
-# ordine che non e' quello in cui sono scritti, e la pulizia di uno
-# cancellava i parser appena compilati dall'altro.
 NVIM_TS_PARSERS = "1"
 NVIM_TS_PARSERS:class-native = "0"
 
@@ -222,9 +144,6 @@ do_configure:prepend () {
     fi
 }
 
-# nvim scrive log e stato in $XDG_STATE_HOME: le esecuzioni durante la
-# build (helptags) restano dentro WORKDIR invece di sporcare la home di
-# chi lancia bitbake.
 do_compile:prepend () {
     export XDG_CONFIG_HOME="${WORKDIR}/xdg/config"
     export XDG_DATA_HOME="${WORKDIR}/xdg/data"
@@ -236,9 +155,6 @@ do_compile:prepend:class-target () {
     export VIMRUNTIME="${STAGING_DATADIR_NATIVE}/nvim/runtime"
 }
 
-# neovim-native esporta i due attrezzi che la build ARM esegue sull'host.
-# L'interprete prende un nome proprio per non pestare un eventuale "lua"
-# di un'altra recipe nel sysroot native.
 do_install:append:class-native () {
     install -d ${D}${libdir}/nvim-host
     install -m 0755 ${B}/lib/*nlua0.so ${D}${libdir}/nvim-host/nlua0.so
@@ -249,22 +165,14 @@ do_install:append:class-target () {
     install -d ${D}${libdir}/nvim/parser
     install -m 0755 ${BUNDLED}/parser/*.so ${D}${libdir}/nvim/parser/
 
-    # Lanciatore e icona per i desktop grafici, che qui non ci sono.
-    # Tenere il .desktop vorrebbe dire ereditare mime-xdg (e il suo
-    # database MIME) per niente.
     rm -rf ${D}${datadir}/applications ${D}${datadir}/icons
 }
 
-# La cartella si chiama nvim, non ${BPN}: i FILES di default non la
-# prendono. Runtime e help vanno nel pacchetto principale, non in -doc:
-# :help li legge, sono parte dell'editor.
 FILES:${PN} += " \
     ${datadir}/nvim \
     ${libdir}/nvim \
 "
 
-# unibilium legge le descrizioni dei terminali da /etc/terminfo e
-# /usr/share/terminfo. Senza, nvim parte con un terminale "dumb".
 RDEPENDS:${PN}:class-target = "ncurses-terminfo-base"
 
 BBCLASSEXTEND = "native"

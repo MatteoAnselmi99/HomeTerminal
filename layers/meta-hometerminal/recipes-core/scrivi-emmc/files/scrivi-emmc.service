@@ -1,23 +1,19 @@
-# hometerminal-flasher: a fine boot scrive hometerminal-image nella eMMC, con
-# l'avanzamento sulla console del display e i LED a onda.
+# Flasher: at the end of boot writes the eMMC on tty1 (bmaptool shows its
+# progress only on a terminal).
 [Unit]
 Description=HomeTerminal: scrittura di hometerminal-image nella eMMC
-# tty1 e' suo: niente login sul display (anche il preset lo spegne)
 Conflicts=getty@tty1.service
 After=getty@tty1.service systemd-user-sessions.service
 
 [Service]
 Type=oneshot
 ExecStart=@LIBEXEC@/scrivi
-# la console del display: li' si legge l'avanzamento di bmaptool, che
-# lo mostra solo se stdout e stderr sono un terminale
 StandardInput=tty
 StandardOutput=tty
 StandardError=tty
 TTYPath=/dev/tty1
 TTYReset=yes
 TTYVHangup=yes
-# scrivere 1,5 GB decomprimendo xz su un Cortex-A8 richiede minuti
 TimeoutStartSec=infinity
 
 [Install]

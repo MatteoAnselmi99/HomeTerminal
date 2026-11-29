@@ -1,27 +1,6 @@
-/*
- * foto - le foto della stazione, in una finestra della scrivania (Weston,
- * modalita' PC): una alla volta, a tutto schermo, solo con la tastiera.
- *
- *   foto [-d cartella]                     predefinita /usr/share/foto
- *   foto -o file.png [-n numero] [-d cartella]
- *                                          prova sul PC: la foto numero n
- *                                          (da 1) disegnata in un PNG
- *
- * Tasti: destra, giu', Spazio, PagGiu' la successiva; sinistra, su,
- * PagSu la precedente (in giro); Inizio e Fine la prima e l'ultima; Esc
- * chiude (come le altre finestre grafiche della scrivania; Maiusc+Esc lo
- * fa Weston).
- *
- * Le foto le prepara sul PC files/crea-foto: gia' a misura del display
- * (800x480, con i pixel non quadrati del Raystar) e in RGB565 con il
- * retino. Qui si centrano su fondo nero senza ingrandirle; se la finestra
- * fosse piu' piccola si riducono, uguali nei due versi.
- *
- * Come le altre finestre: Qt6 con solo QtGui, una QRasterWindow client
- * Wayland (buffer in memoria condivisa, niente GL) disegnata con
- * QPainter; SIGINT e SIGTERM da un signalfd. In memoria solo la foto che
- * si guarda; a finestra ferma il programma dorme (nessun timer).
- */
+/* foto: shows /usr/share/foto one picture at a time, keyboard only.
+ * Only the current picture is in memory; no timers while idle. */
+
 #include <QDir>
 #include <QFontDatabase>
 #include <QGuiApplication>
@@ -90,7 +69,6 @@ public:
                 p.drawImage(r.topLeft(), img_);
             }
         }
-        /* quale foto, in basso a destra, discreto */
         const QString t = QStringLiteral("%1 / %2").arg(n_ + 1).arg(nomi_.size());
         const QRect b(w - 84, h - 34, 72, 24);
         p.setRenderHint(QPainter::Antialiasing);
@@ -172,7 +150,6 @@ int main(int argc, char **argv)
         qputenv("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1");
     }
 
-    /* SIGINT e SIGTERM dal signalfd, bloccati prima dei thread di Qt */
     sigset_t s;
     sigemptyset(&s);
     sigaddset(&s, SIGINT);

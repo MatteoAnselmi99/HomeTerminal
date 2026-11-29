@@ -1,17 +1,13 @@
-/*
- * reti - PSK WPA (vedi psk.h). SHA-1 e HMAC scritti qui: sono
- * poche righe, e una libreria crittografica intera per questo sarebbe
- * sproporzionata. Per la velocita' gli stati interni di HMAC (chiave
- * xor ipad/opad) si calcolano una volta sola: ogni iterazione costa due
- * compressioni SHA-1, 16384 in tutto, qualche decina di ms sul Cortex-A8.
- */
+/* WPA2 PSK from passphrase and SSID (PBKDF2-HMAC-SHA1, 4096 rounds):
+ * only the derived key is saved, never the passphrase. */
+
 #include <string.h>
 
 #include "psk.h"
 
 typedef struct {
     uint32_t h[5];
-    uint64_t lung;                      /* byte elaborati */
+    uint64_t lung;
     uint8_t blocco[64];
     size_t n;
 } sha1_t;
@@ -80,7 +76,6 @@ static void sha1_fine(sha1_t *s, uint8_t out[20])
     }
 }
 
-/* HMAC-SHA1 con gli stati della chiave gia' pronti */
 static void hmac(const sha1_t *interno, const sha1_t *esterno, const uint8_t *d, size_t n, uint8_t out[20])
 {
     sha1_t s = *interno;
@@ -95,7 +90,7 @@ void psk_calcola(const char *password, const uint8_t *ssid, size_t ssid_len, uin
 {
     uint8_t chiave[64] = { 0 }, pad[64];
     size_t lp = strlen(password);
-    memcpy(chiave, password, lp > 64 ? 64 : lp);    /* WPA: al massimo 63 */
+    memcpy(chiave, password, lp > 64 ? 64 : lp);
     sha1_t interno, esterno;
     for (int i = 0; i < 64; i++)
         pad[i] = chiave[i] ^ 0x36;

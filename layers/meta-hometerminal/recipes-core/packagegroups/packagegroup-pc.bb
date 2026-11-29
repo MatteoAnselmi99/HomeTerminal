@@ -1,20 +1,15 @@
+# PC mode: a classic Linux from the terminal, split by topic (-shell, -file,
+# -sviluppo, -rete...). Not allarch: some dependencies are machine-specific.
 SUMMARY = "HomeTerminal - modalita' PC: un Linux classico da terminale"
 DESCRIPTION = "Gli strumenti che ci si aspetta da un PC Linux usato da \
 terminale: shell ed editing (ranger, nvim), processi, memoria, permessi, \
 rete, sviluppo C con gcc, gdb e librerie, Python, strumenti per \
 l'elettronica e per il collaudo della scheda."
 
-# Non allarch (il default dei packagegroup): fra le dipendenze ci sono
-# pacchetti -dev di librerie, che debian.bbclass rinomina per
-# architettura (zlib-dev -> libz-dev). Un packagegroup allarch che li
-# nomina rompe la firma dei task fra macchine diverse.
 PACKAGE_ARCH = "${TUNE_PKGARCH}"
 
 inherit packagegroup
 
-# Diviso per argomento: chi in futuro costruisce la modalita' meteo o
-# giochi puo' riusare un pezzo (per esempio -rete) senza tirarsi dietro
-# il compilatore.
 PACKAGES = " \
     ${PN} \
     ${PN}-shell \
@@ -46,25 +41,6 @@ RDEPENDS:${PN} = " \
     ${PN}-collaudo \
 "
 
-# ATTENZIONE: l'immagine ha NO_RECOMMENDATIONS = "1". Molti pacchetti
-# "ombrello" di openembedded-core portano dentro i propri pezzi con
-# RRECOMMENDS, e li' quei pezzi spariscono senza errori. Il caso
-# peggiore e' util-linux: ogni programma e' un pacchetto a se'
-# (util-linux-lsblk, util-linux-dmesg...) e il pacchetto util-linux li
-# "raccomanda" soltanto. Per questo qui i programmi sono elencati uno a
-# uno.
-
-# ---------------------------------------------------------------------
-# Shell, file, editing
-# ---------------------------------------------------------------------
-# Le versioni GNU complete al posto degli applet di busybox (coreutils,
-# grep, sed, find...): busybox resta installato, update-alternatives da'
-# la precedenza a queste.
-#
-# mc: Midnight Commander, l'alternativa a ranger a due pannelli. pv:
-# avanzamento nelle pipe ("pv file.img | dd ..."). inotify-tools:
-# inotifywait, per reagire a file che cambiano. dialog: menu e finestre
-# testuali negli script di shell.
 RDEPENDS:${PN}-shell = " \
     pc-config \
     bash \
@@ -124,19 +100,6 @@ RDEPENDS:${PN}-shell = " \
     util-linux-namei \
 "
 
-# ---------------------------------------------------------------------
-# Processi
-# ---------------------------------------------------------------------
-# ps, top, pgrep/pkill, uptime, watch, pmap (procps); killall, pstree,
-# fuser (psmisc); iostat, mpstat, pidstat (sysstat); nice/renice,
-# taskset, chrt, ionice per priorita' e affinita'. btop accanto a htop;
-# iotop per l'I/O per processo (il kernel ha TASK_IO_ACCOUNTING e
-# TASK_DELAY_ACCT).
-#
-# cronie e at: il cron classico e i lavori una tantum ("at 18:00").
-# Fanno lo stesso mestiere dei timer di systemd, ma sono quello che si
-# aspetta chi arriva da un PC Linux. Entrambi partono all'avvio (crond,
-# atd).
 RDEPENDS:${PN}-processi = " \
     procps \
     psmisc \
@@ -169,13 +132,6 @@ RDEPENDS:${PN}-processi = " \
     util-linux-dmesg \
 "
 
-# ---------------------------------------------------------------------
-# Memoria
-# ---------------------------------------------------------------------
-# free, vmstat, slabtop vengono da procps (sopra). zram crea all'avvio
-# uno swap compresso in RAM (/dev/zram0, lz4, quanto la RAM fisica, ma
-# occupa solo quello che usa): con 512 MB e gcc sulla scheda e' la
-# differenza fra una compilazione lenta e l'OOM killer.
 RDEPENDS:${PN}-memoria = " \
     zram \
     util-linux-zramctl \
@@ -185,13 +141,6 @@ RDEPENDS:${PN}-memoria = " \
     util-linux-fincore \
 "
 
-# ---------------------------------------------------------------------
-# Utenti e permessi
-# ---------------------------------------------------------------------
-# chmod/chown/chgrp/umask stanno in coreutils e nella shell. Qui:
-# utenti e gruppi (useradd, passwd, chage: shadow), sudo, ACL
-# (getfacl/setfacl), attributi estesi (getfattr/setfattr), capability
-# (getcap/setcap).
 RDEPENDS:${PN}-permessi = " \
     shadow \
     sudo \
@@ -203,9 +152,6 @@ RDEPENDS:${PN}-permessi = " \
     util-linux-last \
 "
 
-# ---------------------------------------------------------------------
-# Dischi e filesystem
-# ---------------------------------------------------------------------
 RDEPENDS:${PN}-dischi = " \
     e2fsprogs \
     e2fsprogs-resize2fs \
@@ -229,22 +175,6 @@ RDEPENDS:${PN}-dischi = " \
     usbutils \
 "
 
-# ---------------------------------------------------------------------
-# Rete
-# ---------------------------------------------------------------------
-# ip/ss/bridge (iproute2); ping, tracepath, arping (iputils); i
-# classici ifconfig/netstat/route (net-tools); dig, host, nslookup
-# (bind-utils); ca-certificates, senza il quale curl e wget rifiutano
-# ogni HTTPS (le API meteo, per esempio). sftp-server permette scp/sftp
-# moderni verso dropbear.
-#
-# Traffico: iftop (per connessione), bmon (per interfaccia), vnstat
-# (storico giornaliero/mensile; il demone vnstatd parte all'avvio e
-# conserva i conteggi in /var/lib/vnstat). nmap per esplorare la LAN.
-# wireguard-tools (wg, wg-quick) per raggiungere la scheda da fuori
-# casa: il modulo wireguard c'e' fra i kernel-modules dell'immagine.
-# mosquitto-clients (mosquitto_pub/_sub) per parlare con i broker MQTT
-# di altri dispositivi della casa; solo i client, non il broker.
 RDEPENDS:${PN}-rete = " \
     iproute2-ip \
     iproute2-ss \
@@ -272,24 +202,12 @@ RDEPENDS:${PN}-rete = " \
     mosquitto-clients \
 "
 
-# ---------------------------------------------------------------------
-# Internet da terminale
-# ---------------------------------------------------------------------
-# links: browser testuale. irssi e weechat: client IRC (weechat anche
-# con i plugin in Python).
 RDEPENDS:${PN}-internet = " \
     links \
     irssi \
     weechat \
 "
 
-# ---------------------------------------------------------------------
-# Sviluppo C/C++
-# ---------------------------------------------------------------------
-# buildessential: gcc, g++, binutils, make, autotools, pkgconfig.
-# standalone-sdk-target: header e librerie di glibc, libgcc,
-# libstdc++, libatomic (senza, gcc c'e' ma non trova stdio.h).
-# man-pages (in -shell) porta le sezioni 2 e 3: "man 3 printf".
 RDEPENDS:${PN}-sviluppo = " \
     packagegroup-core-buildessential \
     packagegroup-core-standalone-sdk-target \
@@ -300,15 +218,6 @@ RDEPENDS:${PN}-sviluppo = " \
     ldd \
 "
 
-# ---------------------------------------------------------------------
-# Librerie C (header + libreria)
-# ---------------------------------------------------------------------
-# Le piu' usate in pratica, piu' quelle che servono a questa scheda:
-# libgpiod e i2c-tools per GPIO e I2C della BeagleBone, curl + json-c /
-# cJSON per parlare con le API web, LVGL con libdrm e libevdev per
-# disegnare sul display e leggere la tastiera dai propri programmi in C.
-# (I programmi della stazione dal 2026-10-24 sono in Qt6, i giochi in C
-# su DRM: LVGL resta solo come libreria per chi programma sulla scheda.)
 RDEPENDS:${PN}-librerie = " \
     zlib-dev \
     bzip2-dev \
@@ -344,15 +253,6 @@ RDEPENDS:${PN}-librerie = " \
     libevdev-dev \
 "
 
-# ---------------------------------------------------------------------
-# Python
-# ---------------------------------------------------------------------
-# La libreria standard completa (python3-modules: ranger da solo ne
-# porta una parte), pip, requests per le API web e gli header
-# (python3-dev) con cui pip compila i pacchetti che hanno estensioni in
-# C, usando il gcc della scheda. Serve per gli script e per prototipare
-# la stazione meteo prima di scriverla in C.
-# tkinter resta vuoto: python3 e' costruito senza Tk, niente grafica.
 RDEPENDS:${PN}-python = " \
     python3-modules \
     python3-pip \
@@ -360,31 +260,12 @@ RDEPENDS:${PN}-python = " \
     python3-dev \
 "
 
-# ---------------------------------------------------------------------
-# Elettronica
-# ---------------------------------------------------------------------
-# picocom e tio: terminali seriali, per parlare con un ESP32 o con un
-# adattatore USB-seriale (i driver CP210x, CH341, FTDI e ACM sono fra i
-# kernel-modules). evtest: mostra gli eventi di tastiere, joystick e
-# touch, utile per la futura stazione giochi. GPIO e I2C (libgpiod-tools,
-# i2c-tools) stanno in -librerie insieme ai loro header.
 RDEPENDS:${PN}-elettronica = " \
     picocom \
     tio \
     evtest \
 "
 
-# ---------------------------------------------------------------------
-# Collaudo della scheda
-# ---------------------------------------------------------------------
-# stress-ng: carico su CPU, memoria, I/O (anche per vedere come si
-# comporta lo swap zram e quanto scalda la scheda). memtester: verifica
-# della RAM. smartmontools: salute dei dischi USB (smartd resta spento,
-# si usa smartctl a mano).
-#
-# Manca sysbench, anche se meta-oe lo ha: dipende da LuaJIT, che su
-# questo host non si costruisce (stesso motivo per cui neovim usa PUC
-# Lua, vedi la sua recipe).
 RDEPENDS:${PN}-collaudo = " \
     stress-ng \
     memtester \

@@ -138,8 +138,10 @@ sempre:
    dell'utente e gli indirizzi della LAN in `build/conf/personale.conf`;
    il `.gitignore` le esclude. Prima di ogni commit, `git status` non deve
    mostrarli.
-6. **Commenti e documenti in italiano**, che spiegano il perché; le
-   trappole si scrivono accanto al codice che le evita.
+6. **Commenti nel codice in inglese, al massimo 3 per file e di al
+   massimo 3 righe** (dal 2026-11-29, scelta dell'utente); un'impostazione
+   d'esempio commentata conta come commento. Documenti (wiki, manuale) in
+   italiano: il perché e le trappole stanno qui, in `17-trappole`.
 7. Dopo ogni pacchetto nuovo: controllare i servizi abilitati nel rootfs
    (`*.wants`).
 8. Non toccare la eMMC né il DHCP del router senza il sì esplicito

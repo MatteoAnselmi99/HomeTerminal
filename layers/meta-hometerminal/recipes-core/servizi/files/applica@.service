@@ -1,7 +1,4 @@
-# Mette in pratica /etc/servizi/%i.conf (fileserver, monitor,
-# pihole, firewall): all'avvio, e ogni volta che l'applicazione della
-# scrivania salva (applica@%i.path). Lo script dice com'e' andata
-# in /run/servizi/%i.stato.
+# Applies /etc/servizi/%i.conf (fileserver, monitor, pihole, firewall).
 [Unit]
 Description=HomeTerminal: applica la configurazione %i
 After=local-fs.target
@@ -9,7 +6,6 @@ After=local-fs.target
 [Service]
 Type=oneshot
 ExecStart=@LIBEXEC@/applica %i
-# la prima accensione di Pi-hole scarica le liste: qualche minuto
 TimeoutStartSec=15min
 
 [Install]

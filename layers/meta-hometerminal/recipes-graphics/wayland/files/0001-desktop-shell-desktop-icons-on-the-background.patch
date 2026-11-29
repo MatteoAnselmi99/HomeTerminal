@@ -25,41 +25,31 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
 ---
 --- a/clients/desktop-shell.c
 +++ b/clients/desktop-shell.c
-@@ -88,6 +88,9 @@
+@@ -88,6 +88,8 @@
  	enum cursor_type grab_cursor;
  
  	int painted;
 +
-+	/* icone sullo sfondo, dalle sezioni [desktop-launcher] */
 +	struct wl_list icons;
  };
  
  struct surface {
-@@ -126,6 +129,11 @@
+@@ -126,6 +128,11 @@
  	char *image;
  	int type;
  	uint32_t color;
 +
 +	struct desktop *desktop;
-+	cairo_surface_t *image_cache;	/* l'immagine, letta una volta */
-+	int selected;			/* l'icona scelta con le frecce */
-+	uint32_t launch_time;		/* l'ultimo Invio: non ripetere */
++	cairo_surface_t *image_cache;
++	int selected;
++	uint32_t launch_time;
  };
  
  struct output {
-@@ -152,6 +160,31 @@
+@@ -152,6 +159,22 @@
  	char * const *envp;
  };
  
-+/*
-+ * Icone sulla scrivania (aggiunte per HomeTerminal): le sezioni
-+ * [desktop-launcher] di weston.ini, con icon, path e displayname come
-+ * [launcher], diventano icone sullo sfondo, in colonne a partire
-+ * dall'angolo in alto a sinistra. Solo tastiera: le frecce scelgono,
-+ * Invio (anche Ctrl+Invio) lancia il programma come i launcher del
-+ * pannello. I tasti arrivano allo sfondo quando non c'e' nessuna
-+ * finestra (patch 0002, nella shell di Weston).
-+ */
 +struct desktop_icon {
 +	cairo_surface_t *icon;
 +	char *path;
@@ -73,13 +63,13 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
 +#define ICON_CELL_W	104
 +#define ICON_CELL_H	100
 +#define ICON_X0		16
-+#define ICON_Y0		48	/* sotto il pannello in alto */
++#define ICON_Y0		48
 +#define ICON_SIZE	64
 +
  struct panel_clock {
  	struct widget *widget;
  	struct panel *panel;
-@@ -793,12 +826,179 @@
+@@ -793,12 +816,167 @@
  	buffer_release
  };
  
@@ -117,7 +107,6 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
 +		desktop_icon_cell(i, allocation->height, &x, &y);
 +		x += allocation->x;
 +		y += allocation->y;
-+		/* la scelta: un riquadro chiaro con il bordo, si vede da lontano */
 +		if (i == background->selected) {
 +			rounded_rect(cr, x + 6, y + 2, x + ICON_CELL_W - 6,
 +				     y + ICON_CELL_H - 2, 10);
@@ -134,7 +123,6 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
 +					 y + 8 + (ICON_SIZE - h) / 2);
 +		cairo_paint(cr);
 +
-+		/* il nome sotto, centrato, con un'ombra: si legge su ogni fondo */
 +		cairo_text_extents(cr, icon->displayname, &te);
 +		tx = x + (ICON_CELL_W - te.width) / 2 - te.x_bearing;
 +		ty = y + 8 + ICON_SIZE + 18;
@@ -172,14 +160,6 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
 +	}
 +}
 +
-+/*
-+ * I tasti sullo sfondo. Le icone sono in colonne: su e giu' passano
-+ * all'icona prima e dopo (in fondo alla colonna, alla cima della
-+ * successiva), sinistra e destra alla colonna accanto; Inizio e Fine
-+ * alla prima e all'ultima. Invio, anche con Ctrl, lancia l'icona
-+ * scelta, una volta sola anche tenendo premuto (la ripetizione del tasto
-+ * ha lo stesso time della pressione).
-+ */
 +static void
 +background_key_handler(struct window *window, struct input *input,
 +		       uint32_t time, uint32_t key, uint32_t sym,
@@ -242,8 +222,6 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
 +	}
 +}
 +
-+/* Alt+F4 sullo sfondo: senza questo toytoolkit chiuderebbe
-+ * weston-desktop-shell, cioe' sfondo e pannello. */
 +static void
 +background_close_handler(void *data)
 +{
@@ -260,7 +238,7 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
  		struct display *display = window_get_display(background->window);
  		struct wp_single_pixel_buffer_manager_v1 *sp_manager;
  		struct wl_surface *wl_surface;
-@@ -855,8 +1055,13 @@
+@@ -855,8 +1033,13 @@
  
  		widget_get_allocation(widget, &allocation);
  		image = NULL;
@@ -276,7 +254,7 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
  		else if (background->color == 0) {
  			char *name = file_name_with_datadir("pattern.png");
  
-@@ -916,6 +1121,8 @@
+@@ -916,6 +1099,8 @@
  			cairo_mask(cr, pattern);
  		}
  
@@ -285,7 +263,7 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
  		cairo_destroy(cr);
  		cairo_surface_destroy(surface);
  	}
-@@ -1240,6 +1447,13 @@
+@@ -1240,6 +1425,13 @@
  	widget_set_redraw_handler(background->widget, background_draw);
  	widget_set_transparent(background->widget, 0);
  
@@ -299,7 +277,7 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
  	s = weston_config_get_section(desktop->config, "shell", NULL, NULL);
  	weston_config_section_get_string(s, "background-image",
  					 &background->image, NULL);
-@@ -1573,6 +1787,44 @@
+@@ -1573,6 +1765,44 @@
  }
  
  static void
@@ -344,7 +322,7 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
  parse_panel_position(struct desktop *desktop, struct weston_config_section *s)
  {
  	char *position;
-@@ -1627,6 +1879,7 @@
+@@ -1627,6 +1857,7 @@
  
  	desktop.unlock_task.run = unlock_dialog_finish;
  	wl_list_init(&desktop.outputs);
@@ -352,15 +330,10 @@ Upstream-Status: Inappropriate [HomeTerminal specific]
  
  	config_file = weston_config_get_name_from_env();
  	desktop.config = weston_config_parse(config_file);
-@@ -1643,6 +1896,13 @@
+@@ -1643,6 +1874,8 @@
  		return -1;
  	}
  
-+	/* Dopo display_create: l'ambiente che le icone passano ai
-+	 * programmi si copia qui, e prima del collegamento c'e' ancora
-+	 * WAYLAND_SOCKET (libwayland lo toglie collegandosi), che farebbe
-+	 * fallire ogni programma lanciato. Prima di global_handler, che
-+	 * crea gli sfondi e guarda se ci sono icone. */
 +	desktop_add_icons(&desktop);
 +
  	display_set_user_data(desktop.display, &desktop);

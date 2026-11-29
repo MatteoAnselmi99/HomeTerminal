@@ -1,22 +1,6 @@
-/*
- * menu - il menu delle modalita' all'avvio, sul display (Qt6).
- *
- * Tre voci: Meteo, Giochi, PC. Frecce per scegliere, Invio per avviare.
- * Nessun tempo limite: finche' non si preme un tasto il menu resta.
- * Stesso stile della dashboard meteo (pannelli di vetro, fondi, font):
- * lo schema "lista" nello stile "oceano", scelto dall'utente il
- * 2026-10-12 (gli altri schemi provati allora sono nella versione LVGL,
- * in archivio/lvgl-2026-10-24).
- *
- * Sulla scheda (lo lancia il servizio menu):
- *   menu [-r risorse] [-f font]
- * Invio su una voce esce con il codice 20 + voce (20 meteo, 21 giochi,
- * 22 pc): il servizio avvia quella modalita'. Ctrl-C o SIGTERM escono
- * con 0 (nessuna scelta). Esc non fa niente: il menu e' la casa.
- *
- * Sul PC (pc/prova-sul-pc) salva lo schermo in un PNG:
- *   menu -o menu.png [-s voce] [-d cartella dati meteo] [-T ora]
- */
+/* menu: the mode menu on /dev/fb0 (arrows and Enter); the exit code tells
+ * dopo which mode to start. */
+
 #include <QDateTime>
 #include <QFile>
 #include <QGuiApplication>
@@ -36,7 +20,6 @@
 #include "meteo.h"
 #include "schermo.h"
 
-/* uscita 20 + voce: il servizio sa quale modalita' avviare */
 #define CODICE_MODO 20
 
 struct modo_t {
@@ -52,20 +35,16 @@ static const modo_t modi[] = {
 };
 #define N_MODI ((int)(sizeof(modi) / sizeof(modi[0])))
 
-/* oceano: mare aperto, vetro blu profondo, testo bianco */
 static const Tema oceano = {
     "oceano", 0xffffff, 0xcdeeff, 0x7ff3ff, 0x2a9fd6, 0x003b5c, 100, 80, 0xbff6ff, 170, 90,
 };
-/* la voce scelta: alone e bordo turchese, una luce sul vetro */
 static const Alone scelta = { 0x7ff3ff, 40, 3, 45 };
 static const int RAGGIO = 22;
 
-/* il riquadro delle voci, l'unico da ridisegnare quando si cambia voce */
 static const QRect VOCI(300, 0, UI_L - 300, UI_A);
 
 #define T(s) QStringLiteral(s)
 
-/* "Cavo · 192.168.1.50", "WiFi · ..." o "Rete non collegata" */
 static QString leggi_rete()
 {
     struct ifaddrs *tutte, *i;
@@ -92,7 +71,7 @@ static QString leggi_rete()
 class Menu : public Schermo {
 public:
     conf_t conf;
-    meteo_t meteo = {};         /* ultimi dati salvati dal meteo, se ci sono */
+    meteo_t meteo = {};
     int voce = 0;
     QString rete = T("Rete non collegata");
 
@@ -194,7 +173,6 @@ int main(int argc, char **argv)
     ui_inizia(risorse, font);
 
     if (uscita) {
-        /* --- sul PC: dati meteo da una cartella, lo schermo in un file */
         if (cartella)
             meteo_leggi(&m.meteo, leggi_file(cartella, "previsioni.json"),
                         leggi_file(cartella, "aria.json"));
@@ -206,13 +184,10 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    /* --- sulla scheda */
     schermo_segnali();
     meteo_leggi_cache(&m.meteo, m.conf.latitudine, m.conf.longitudine);
     m.rete = leggi_rete();
 
-    /* la rete ogni 5 s (getifaddrs: pochi microsecondi), l'orologio al
-     * cambio di minuto; si ridisegna solo se qualcosa e' cambiato */
     QTimer rete, minuto;
     QObject::connect(&rete, &QTimer::timeout, [&m] {
         const QString r = leggi_rete();

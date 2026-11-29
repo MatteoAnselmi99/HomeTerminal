@@ -1,15 +1,5 @@
-# Configurazione della porta Ethernet della scheda, letta da
-# systemd-networkd.
-#
-# I valori @...@ li sostituisce network.bb con HOMETERMINAL_LAN_ADDRESS,
-# HOMETERMINAL_LAN_GATEWAY e HOMETERMINAL_LAN_DNS (sovrascrivibili in local.conf): non scriverci
-# indirizzi a mano, altrimenti l'override da local.conf smette di
-# funzionare senza che nessuno lo segnali.
-#
-# Si matcha per nome: eth0 e' la porta CPSW dell'AM335x. Una eventuale
-# gadget USB si presenta come usb0 e resta fuori, invece di ricevere lo
-# stesso indirizzo statico.
-
+# eth0 with a static address. The @...@ placeholders are filled by network.bb
+# from HOMETERMINAL_LAN_* (conf/personale.conf): do not write addresses here.
 [Match]
 Name=eth0
 

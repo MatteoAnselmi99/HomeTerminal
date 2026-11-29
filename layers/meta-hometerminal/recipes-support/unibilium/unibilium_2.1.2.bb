@@ -1,3 +1,4 @@
+# unibilium (terminfo for neovim); upstream CMake builds only a static library.
 SUMMARY = "unibilium - libreria per leggere il database terminfo"
 DESCRIPTION = "La usa neovim per sapere cosa sa fare il terminale \
 (colori, tasti, cursore). Fork mantenuto dal progetto neovim."
@@ -12,15 +13,6 @@ SRCREV = "bfcb0350129dd76893bc90399cf37c45812268a2"
 
 inherit cmake
 
-# Il CMakeLists di upstream produce solo la libreria STATICA (e' cosi'
-# che la usa neovim, che la incorpora nel suo eseguibile): il pacchetto
-# principale resta vuoto e la libreria finisce in unibilium-staticdev.
-# Nessun pacchetto la installa sulla scheda, e non serve.
-#
-# Il CMakeLists chiede a ncurses*-config dove stanno i terminfo, ma
-# durante il cross-compile risponderebbe l'ncurses dell'host (o
-# nessuno). Le cartelle si dichiarano: sono quelle dove ncurses di
-# openembedded-core installa i terminfo sulla scheda.
 EXTRA_OECMAKE = "-DTERMINFO_DIRS=${sysconfdir}/terminfo:${datadir}/terminfo"
 
 ALLOW_EMPTY:${PN} = "1"

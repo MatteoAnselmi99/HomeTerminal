@@ -28,20 +28,10 @@ diff --git a/drivers/gpu/drm/tilcdc/tilcdc_external.c b/drivers/gpu/drm/tilcdc/t
 index 3b86d00..b535f7e 100644
 --- a/drivers/gpu/drm/tilcdc/tilcdc_external.c
 +++ b/drivers/gpu/drm/tilcdc/tilcdc_external.c
-@@ -40,6 +40,38 @@ static const struct tilcdc_panel_info panel_info_default = {
+@@ -40,6 +40,27 @@ static const struct tilcdc_panel_info panel_info_default = {
  		.raster_order           = 0,
  };
  
-+/*
-+ * ITE IT66121/IT66122 (HDMI framer of the BeagleBone Black Rev D): the
-+ * board wires it like the TDA998x of the earlier revisions, and it wants
-+ * the same inverted pixel clock and sync-edge settings. With
-+ * panel_info_default the data changes on the edge the bridge samples,
-+ * which shows up as a coloured column on the left of the picture.
-+ * Values from the BeagleBoard forum thread "BBB RevD (and Industrial)
-+ * IT66122 issues" (Harshkumar, Konstantin), tested on 800x480 and
-+ * 1024x600 panels.
-+ */
 +static const struct tilcdc_panel_info panel_info_it6612x = {
 +		.ac_bias                = 255,
 +		.ac_bias_intrpt         = 0,
@@ -53,7 +43,6 @@ index 3b86d00..b535f7e 100644
 +		.sync_edge              = 1,
 +		.sync_ctrl              = 1,
 +		.raster_order           = 0,
-+		/* Higher FIFO threshold: fewer underruns */
 +		.fifo_th                = 3,
 +};
 +
@@ -67,7 +56,7 @@ index 3b86d00..b535f7e 100644
  static
  struct drm_connector *tilcdc_encoder_find_connector(struct drm_device *ddev,
  						    struct drm_encoder *encoder)
-@@ -98,7 +130,12 @@ int tilcdc_attach_bridge(struct drm_device *ddev, struct drm_bridge *bridge)
+@@ -98,7 +119,12 @@ int tilcdc_attach_bridge(struct drm_device *ddev, struct drm_bridge *bridge)
  	if (ret)
  		return ret;
  

@@ -35,15 +35,11 @@ diff --git a/board/ti/am335x/Makefile b/board/ti/am335x/Makefile
 index 7df62fa..5510d01 100644
 --- a/board/ti/am335x/Makefile
 +++ b/board/ti/am335x/Makefile
-@@ -9,3 +9,26 @@ obj-y	:= mux.o
+@@ -9,3 +9,22 @@ obj-y	:= mux.o
  endif
  
  obj-y	+= board.o
 +
-+# HomeTerminal: l'immagine di avvio sul display (hometerminal_splash.c), solo in
-+# U-Boot (non nella SPL). hometerminal_splash.rgb565.gz lo copia qui la recipe
-+# (u-boot-bb.org_%.bbappend di meta-hometerminal); hometerminal_splash_img.S e'
-+# generato e lo include con .incbin, come i logo di drivers/video.
 +ifndef CONFIG_XPL_BUILD
 +obj-y	+= hometerminal_splash.o hometerminal_splash_img.o
 +
@@ -67,35 +63,10 @@ new file mode 100644
 index 0000000..d6e42d7
 --- /dev/null
 +++ b/board/ti/am335x/hometerminal_splash.c
-@@ -0,0 +1,361 @@
-+// SPDX-License-Identifier: GPL-2.0+
-+/*
-+ * HomeTerminal - l'immagine di avvio sul display gia' da U-Boot.
-+ *
-+ * BeagleBone Black Rev D: uscita LCD dell'AM335x (LCDC, RGB565) ->
-+ * bridge HDMI ITE IT66122 su I2C0 (0x4c) -> display Raystar 800x480.
-+ * U-Boot non ha un driver per l'IT66122 (il suo tilcdc conosce solo i
-+ * pannelli), quindi qui si fa a mano, una volta, quello che in Linux
-+ * fanno tilcdc e it66121 (con le patch 0001-0003 del kernel di HomeTerminal),
-+ * con gli stessi valori che quei driver scrivono per questo display,
-+ * letti dai registri della scheda accesa. Un solo modo, niente EDID:
-+ * con un altro display l'immagine non verrebbe, ma il boot si'.
-+ *
-+ * L'immagine e' dentro u-boot.img (hometerminal_splash_img.S): 800x480 RGB565
-+ * grezzo, compresso gzip, decompresso direttamente nel framebuffer.
-+ *
-+ * Il framebuffer resta sullo schermo finche' Linux non riprogramma
-+ * l'LCDC: hometerminal_splash_fdt() lo toglie dalla memoria del kernel
-+ * (memreserve nel device tree), se no il kernel lo riuserebbe mentre
-+ * l'LCDC lo sta ancora mostrando.
-+ *
-+ * Qualunque errore: un messaggio sulla seriale e si va avanti senza
-+ * immagine. Il boot non si ferma mai per lo splash.
-+ *
-+ * Lo stesso framebuffer fa anche da display di U-Boot (hometerminal_video, in
-+ * fondo): la console del menu di avvio, che si apre con Ctrl+C.
-+ */
-+
+@@ -0,0 +1,285 @@
++/* Boot splash on the Rev D HDMI. U-Boot has no IT66122 driver: LCDC and bridge
++ * are set up by hand with Linux's values for the Raystar 800x480, then the
++ * RGB565 image is unpacked into a framebuffer that stays reserved for Linux. */
 +#include <cpu_func.h>
 +#include <dm.h>
 +#include <gzip.h>
@@ -117,10 +88,8 @@ index 0000000..d6e42d7
 +#define LARGHEZZA		800
 +#define ALTEZZA			480
 +#define FB_BYTE			(LARGHEZZA * ALTEZZA * 2)
-+/* a pagine intere: e' anche la zona che si toglie a Linux */
 +#define FB_DIM			ALIGN(FB_BYTE, 4096)
 +
-+/* LCDC (TRM AM335x, capitolo 13) */
 +#define LCDC_BASE		0x4830e000
 +#define LCDC_CTRL		0x04
 +#define LCDC_RASTER_CTRL	0x28
@@ -140,7 +109,6 @@ index 0000000..d6e42d7
 +
 +#define IT66122_BUS		0
 +#define IT66122_ADDR		0x4c
-+/* uart0_rtsn usato come GPIO1_9, attivo basso */
 +#define IT66122_RESET		(32 * 1 + 9)
 +#define IT66122_SYS_STATUS	0x0e
 +#define IT66122_VID_STABLE	BIT(4)
@@ -148,16 +116,10 @@ index 0000000..d6e42d7
 +extern struct cm_perpll *const cmper;
 +extern struct cm_dpll *const cmdpll;
 +
-+/* da hometerminal_splash_img.S */
 +extern const unsigned char hometerminal_splash_gz[], hometerminal_splash_gz_end[];
 +
 +static void *fb;
 +
-+/*
-+ * I pin come nel device tree della Rev D (am335x-boneblack-ite-hdmi.dtsi,
-+ * nxp_hdmi_bonelt_pins e hdmi_gpio_pins_default): i 16 bit di dati senza
-+ * pull, sync, clock e DE con pull-down, il reset del bridge con pull-up.
-+ */
 +static struct module_pin_mux pin_lcd[] = {
 +	{OFFSET(lcd_data0), MODE(0) | PULLUDDIS},
 +	{OFFSET(lcd_data1), MODE(0) | PULLUDDIS},
@@ -184,57 +146,47 @@ index 0000000..d6e42d7
 +};
 +
 +struct it_reg {
-+	u8 reg, clr, set;	/* reg = (reg & ~clr) | set */
++	u8 reg, clr, set;
 +};
 +
-+/* it66121_bridge_attach(): accende uscita, PLL e driver; poi 50 ms */
 +static const struct it_reg it_accensione[] = {
-+	{0x05, 0x01, 0x00},	/* INT: TX_CLK_OFF a 0 */
-+	{0x61, 0x20, 0x00},	/* AFE_DRV: PWD a 0 */
-+	{0x62, 0x44, 0x00},	/* AFE_XP: PWDI e PWDPLL a 0 */
-+	{0x64, 0x40, 0x00},	/* AFE_IP: PWDPLL a 0 */
-+	{0x61, 0x10, 0x00},	/* AFE_DRV: RST a 0 */
-+	{0x62, 0x08, 0x08},	/* AFE_XP: RESETB */
-+	{0x64, 0x04, 0x04},	/* AFE_IP: RESETB */
-+	{0x04, 0x20, 0x20},	/* SW_RST: REF */
++	{0x05, 0x01, 0x00},
++	{0x61, 0x20, 0x00},
++	{0x62, 0x44, 0x00},
++	{0x64, 0x40, 0x00},
++	{0x61, 0x10, 0x00},
++	{0x62, 0x08, 0x08},
++	{0x64, 0x04, 0x04},
++	{0x04, 0x20, 0x20},
 +};
 +
-+/*
-+ * it66121_bridge_mode_set() con ite,force-dvi e ite,generate-de/sync
-+ * (device tree della Rev D, patch 0002/0003) per 800x480 a 32 MHz,
-+ * h 40/48/40, v 13/3/29: in dmesg "HDE 88-888 HRS 2-50 VDE 31-511
-+ * VRS 8-11". Sono i valori che risolvono la colonna viola e la riga in
-+ * basso delle Rev D.
-+ */
 +static const struct it_reg it_modo[] = {
-+	{0xcd, 0xff, 0x00},	/* AVI_INFO_PKT: niente InfoFrame (DVI) */
-+	{0xc0, 0xff, 0x00},	/* HDMI_MODE: DVI */
-+	{0x70, 0xff, 0x00},	/* INPUT_MODE: RGB */
-+	{0x72, 0xff, 0x00},	/* INPUT_CSC: nessuna conversione */
-+	/* it66121_configure_afe(), pixel clock sotto gli 80 MHz */
-+	{0x61, 0xff, 0x10},	/* AFE_DRV: RST */
-+	{0x62, 0x90, 0x10},	/* AFE_XP: ENO */
-+	{0x64, 0x88, 0x08},	/* AFE_IP: ER0 */
-+	{0x04, 0x28, 0x00},	/* SW_RST: REF e VID a 0 */
-+	{0x61, 0xff, 0x00},	/* AFE_DRV: via */
-+	/* it66121_program_de_gen() */
-+	{0x90, 0xff, 0xff},	/* PG_CTRL: GEN_DE, GEN_SYNC, polarita', HTotal 0xfff */
-+	{0x91, 0xff, 0xff},	/* HTotal */
-+	{0x92, 0xff, 0x58},	/* HDES 88 */
-+	{0x93, 0xff, 0x78},	/* HDEE 888 */
++	{0xcd, 0xff, 0x00},
++	{0xc0, 0xff, 0x00},
++	{0x70, 0xff, 0x00},
++	{0x72, 0xff, 0x00},
++	{0x61, 0xff, 0x10},
++	{0x62, 0x90, 0x10},
++	{0x64, 0x88, 0x08},
++	{0x04, 0x28, 0x00},
++	{0x61, 0xff, 0x00},
++	{0x90, 0xff, 0xff},
++	{0x91, 0xff, 0xff},
++	{0x92, 0xff, 0x58},
++	{0x93, 0xff, 0x78},
 +	{0x94, 0xff, 0x30},
-+	{0x95, 0xff, 0x02},	/* HRS 2 */
-+	{0x96, 0xff, 0x32},	/* HRE 50 */
++	{0x95, 0xff, 0x02},
++	{0x96, 0xff, 0x32},
 +	{0x97, 0xff, 0x00},
-+	{0xb1, 0xff, 0x00},	/* bit 12 di HDES, HDEE, HRS, HRE */
-+	{0x98, 0xff, 0x0d},	/* VTotal 525 */
++	{0xb1, 0xff, 0x00},
++	{0x98, 0xff, 0x0d},
 +	{0x99, 0xff, 0x02},
-+	{0x9a, 0xff, 0x1f},	/* VDES 31 */
-+	{0x9b, 0xff, 0xff},	/* VDEE 511 */
++	{0x9a, 0xff, 0x1f},
++	{0x9b, 0xff, 0xff},
 +	{0x9c, 0xff, 0x10},
-+	{0xa0, 0xff, 0x08},	/* VRS 8 */
-+	{0xa1, 0xff, 0xb0},	/* VRE 11 */
-+	{0x9d, 0xff, 0xff},	/* secondo campo: non usato */
++	{0xa0, 0xff, 0x08},
++	{0xa1, 0xff, 0xb0},
++	{0x9d, 0xff, 0xff},
 +	{0x9e, 0xff, 0xff},
 +	{0x9f, 0xff, 0x77},
 +	{0xa2, 0xff, 0xff},
@@ -242,10 +194,9 @@ index 0000000..d6e42d7
 +	{0xa6, 0xff, 0xff},
 +};
 +
-+/* it66121_bridge_enable(): fuori dal mute, dopo l'avvio dell'LCDC */
 +static const struct it_reg it_video[] = {
-+	{0xc1, 0x01, 0x00},	/* AV_MUTE: via */
-+	{0xc6, 0xff, 0x03},	/* PKT_GEN_CTRL: ON e RPT */
++	{0xc1, 0x01, 0x00},
++	{0xc6, 0xff, 0x03},
 +};
 +
 +static int it_scrivi(struct udevice *it, const struct it_reg *r, int n)
@@ -265,7 +216,6 @@ index 0000000..d6e42d7
 +	static const u8 id[4] = {0x54, 0x49, 0x22, 0x06};
 +	int i, v;
 +
-+	/* il reset come it66121_hw_reset(): basso 20 ms, poi alto */
 +	if (gpio_request(IT66122_RESET, "it66122_reset"))
 +		return -EBUSY;
 +	gpio_direction_output(IT66122_RESET, 0);
@@ -275,7 +225,6 @@ index 0000000..d6e42d7
 +
 +	if (i2c_get_chip_for_busnum(IT66122_BUS, IT66122_ADDR, 1, it))
 +		return -ENODEV;
-+	/* vendor 0x4954 "IT", device 0x622; la revisione sta nei bit alti */
 +	for (i = 0; i < 4; i++) {
 +		v = dm_i2c_reg_read(*it, i);
 +		if (v < 0 || (i == 3 ? v & 0x0f : v) != id[i])
@@ -286,37 +235,27 @@ index 0000000..d6e42d7
 +
 +static void lcdc_avvia(void *base)
 +{
-+	/* tilcdc_crtc_enable(): clock interni, reset, modo, poi il raster */
-+	writel(7, base + LCDC_CLKC_ENABLE);	/* core, lidd, dma */
++	writel(7, base + LCDC_CLKC_ENABLE);
 +	writel(LCDC_CLK_MAIN_RESET, base + LCDC_CLKC_RESET);
 +	udelay(250);
 +	writel(0, base + LCDC_CLKC_RESET);
-+	/* no idle, no standby: in U-Boot nessuno gestisce i risvegli */
 +	writel(0x14, base + LCDC_SYSCONFIG);
 +
-+	writel(0x201, base + LCDC_CTRL);	/* raster, 64 MHz / 2 = 32 MHz */
-+	writel(0x330, base + LCDC_DMA_CTRL);	/* burst e soglia della FIFO */
++	writel(0x201, base + LCDC_CTRL);
++	writel(0x330, base + LCDC_DMA_CTRL);
 +	writel((ulong)fb, base + LCDC_DMA_FB0_BASE);
 +	writel((ulong)fb + FB_BYTE, base + LCDC_DMA_FB0_CEILING);
 +	writel((ulong)fb, base + LCDC_DMA_FB1_BASE);
 +	writel((ulong)fb + FB_BYTE, base + LCDC_DMA_FB1_CEILING);
-+	/* 800 pixel, hfp 40, hsw 48, hbp 40 */
 +	writel(0x2727bf10, base + LCDC_RASTER_TIMING_0);
-+	/* 480 righe, vfp 13, vsw 3, vbp 29 */
 +	writel(0x1d0d09df, base + LCDC_RASTER_TIMING_1);
-+	/*
-+	 * sync negativi, clock dei pixel invertito, sync sul fronte
-+	 * (patch 0001 del kernel per il bridge ITE), ac bias 255
-+	 */
 +	writel(0x0370ff00, base + LCDC_RASTER_TIMING_2);
-+	/* TFT, solo dati (niente palette), ritardo della FIFO 0xa0 */
 +	writel(0x002a0080, base + LCDC_RASTER_CTRL);
 +	setbits_le32(base + LCDC_RASTER_CTRL, LCDC_RASTER_ENABLE);
 +}
 +
 +void hometerminal_splash(void)
 +{
-+	/* DPLL_DISP: 24 MHz * 8 / (2 + 1) / 1 = 64 MHz, come in Linux */
 +	static const struct dpll_params dpll_disp = {8, 2, 1, -1, -1, -1, -1};
 +	u32 *const domini[] = {&cmper->lcdcclkstctrl, NULL};
 +	u32 *const moduli[] = {&cmper->lcdclkctrl, NULL};
@@ -339,14 +278,12 @@ index 0000000..d6e42d7
 +		fb = NULL;
 +		return;
 +	}
-+	/* l'LCDC legge dalla RAM, non dalla cache */
 +	flush_dcache_range((ulong)fb, (ulong)fb + FB_DIM);
 +
 +	do_setup_dpll(&dpll_disp_regs, &dpll_disp);
-+	writel(0, &cmdpll->clklcdcpixelclk);	/* pixel clock da DPLL_DISP M2 */
++	writel(0, &cmdpll->clklcdcpixelclk);
 +	do_enable_clocks(domini, moduli, 1);
 +
-+	/* l'ordine di Linux: bridge acceso e configurato, LCDC, mute via */
 +	if (it_scrivi(it, it_accensione, ARRAY_SIZE(it_accensione)))
 +		goto errore;
 +	mdelay(50);
@@ -368,11 +305,9 @@ index 0000000..d6e42d7
 +	return;
 +
 +errore:
-+	/* l'LCDC forse sta gia' leggendo fb: resta riservato per Linux */
 +	printf("hometerminal: IT66122 non risponde, niente immagine\n");
 +}
 +
-+/* da ft_board_setup(): Linux non deve usare il framebuffer */
 +void hometerminal_splash_fdt(void *fdt)
 +{
 +	int err;
@@ -386,20 +321,6 @@ index 0000000..d6e42d7
 +}
 +
 +#if CONFIG_IS_ENABLED(VIDEO)
-+/*
-+ * Il display come console di U-Boot (vidconsole), per il menu di avvio
-+ * (am335x.env di meta-hometerminal): lo stesso framebuffer dell'immagine, con
-+ * LCDC e IT66122 gia' accesi da hometerminal_splash(). Nessuno lo apre finche'
-+ * stdout non nomina vidconsole (stdout nell'ambiente,
-+ * SYS_CONSOLE_IS_IN_ENV): fino ad allora sul display resta l'immagine.
-+ * Quando si apre, la classe video lo pulisce e ci scrive la console.
-+ * Senza immagine (IT66122 assente, gunzip fallito) non parte: il menu
-+ * resta sulla seriale.
-+ *
-+ * Niente device tree: un U_BOOT_DRVINFO, legato dopo la rilocazione;
-+ * il framebuffer e' gia' nostro (plat->base), la classe non ne riserva
-+ * un altro.
-+ */
 +static int hometerminal_video_probe(struct udevice *dev)
 +{
 +	struct video_uc_plat *plat = dev_get_uclass_plat(dev);
@@ -412,8 +333,7 @@ index 0000000..d6e42d7
 +	plat->size = FB_DIM;
 +	uc_priv->xsize = LARGHEZZA;
 +	uc_priv->ysize = ALTEZZA;
-+	uc_priv->bpix = VIDEO_BPP16;	/* RGB565, come l'immagine */
-+	/* l'LCDC legge dalla RAM: la classe svuota la cache a ogni sync */
++	uc_priv->bpix = VIDEO_BPP16;
 +	video_set_flush_dcache(dev, true);
 +
 +	return 0;
@@ -443,14 +363,13 @@ index 4ada8b5..37587f6 100644
  	return 0;
  }
  #endif
-@@ -808,7 +811,14 @@ int board_late_init(void)
+@@ -808,7 +811,13 @@ int board_late_init(void)
  
  #ifdef CONFIG_ENV_VARS_UBOOT_RUNTIME_CONFIG
  	char *name = NULL;
 +#endif
  
 +#if !defined(CONFIG_XPL_BUILD)
-+	/* HomeTerminal: l'immagine sul display, il prima possibile */
 +	hometerminal_splash();
 +#endif
 +
@@ -462,12 +381,11 @@ diff --git a/board/ti/am335x/board.h b/board/ti/am335x/board.h
 index 2fe88d3..05bb114 100644
 --- a/board/ti/am335x/board.h
 +++ b/board/ti/am335x/board.h
-@@ -102,4 +102,8 @@ void enable_uart5_pin_mux(void);
+@@ -102,4 +102,7 @@ void enable_uart5_pin_mux(void);
  void enable_i2c0_pin_mux(void);
  void enable_i2c2_pin_mux(void);
  void enable_board_pin_mux(void);
 +
-+/* HomeTerminal: immagine di avvio sul display (hometerminal_splash.c) */
 +void hometerminal_splash(void);
 +void hometerminal_splash_fdt(void *fdt);
  #endif

@@ -1,11 +1,6 @@
-/*
- * meteo - lettura delle risposte di Open-Meteo e descrizioni.
- *
- * Le ore arrivano come testo locale ("2026-10-11T23:30", fuso
- * Europe/Rome chiesto nella richiesta) e si convertono con mktime: il
- * fuso del sistema deve essere lo stesso (lo e': DEFAULT_TIMEZONE della
- * distro).
- */
+/* Open-Meteo data: forecast, air quality and pollen, parsed from JSON and
+ * cached, so the screen has something to show without network. */
+
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -29,7 +24,6 @@ static double elemento(const QJsonObject &o, const char *nome, int i)
     return v.isDouble() ? v.toDouble() : METEO_ND;
 }
 
-/* il testo, da un array (i >= 0) o dal campo stesso (i < 0) */
 static QByteArray testo(const QJsonObject &o, const char *nome, int i)
 {
     const QJsonValue a = o.value(QLatin1String(nome));
@@ -37,7 +31,6 @@ static QByteArray testo(const QJsonObject &o, const char *nome, int i)
     return v.isString() ? v.toString().toLatin1() : QByteArray();
 }
 
-/* "AAAA-MM-GG" oppure "AAAA-MM-GGThh:mm", ora locale -> time_t */
 static time_t ora_locale(const QByteArray &s)
 {
     struct tm tm = {};
@@ -195,8 +188,6 @@ int meteo_leggi_cache(meteo_t *m, double lat, double lon)
     return meteo_leggi(m, prev, leggi_file(c + QStringLiteral("/aria.json")));
 }
 
-/* --- descrizioni --------------------------------------------------- */
-
 const char *meteo_descrizione(int c)
 {
     switch (c) {
@@ -321,7 +312,6 @@ void meteo_luna(time_t t, double *illuminazione, const char **nome)
         "Luna nuova", "Falce crescente", "Primo quarto", "Gibbosa crescente",
         "Luna piena", "Gibbosa calante", "Ultimo quarto", "Falce calante",
     };
-    /* luna nuova di riferimento: 6 gennaio 2000, 18:14 UTC */
     const double sinodico = 29.530588853;
     double giorni = (double)(t - 947182440) / 86400.0;
     double eta = fmod(giorni, sinodico);

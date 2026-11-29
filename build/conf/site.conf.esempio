@@ -1,8 +1,6 @@
-# site.conf.esempio - modello di conf/site.conf, le impostazioni del PC
-# di build (resta fuori da git). Facoltativo: serve per condividere
-# download e shared state con altri progetti Yocto della stessa macchina,
-# cosi' sorgenti gia' scaricati e task gia' costruiti non si rifanno.
-#     cp conf/site.conf.esempio conf/site.conf
-#DL_DIR ?= "/percorso/condiviso/downloads"
-#SSTATE_DIR ?= "/percorso/condiviso/sstate-cache"
+# Template for conf/site.conf (optional, kept out of git): share downloads
+# and shared state with the other Yocto builds of this machine.
+
+#DL_DIR ?= "/path/to/shared/downloads"
+#SSTATE_DIR ?= "/path/to/shared/sstate-cache"
 #BB_HASHSERVE_DB_DIR ?= "${SSTATE_DIR}"

@@ -1,26 +1,6 @@
-/*
- * meteo - i quattro temi della dashboard, 800x480, con i dati
- * scelti nella configurazione ("dati = ...", meteo-imposta).
- *
- * Citta', ora e tempo di adesso ci sono sempre; il resto solo se scelto,
- * e la disposizione si adatta: i pannelli che ci sono prendono lo spazio
- * di quelli che mancano, e caratteri e grafici crescono con loro. Con i
- * dati predefiniti (DATI_PREDEFINITI) ogni tema e' come prima della
- * scelta. Le disposizioni:
- *
- *   cielo   in alto citta' e ora; "adesso" a sinistra, i riquadri dei
- *           dettagli a destra; prossime ore e giorni in basso
- *   prato   la colonna "adesso" a sinistra, con i dettagli numerici in
- *           righe; a destra prossime ore, sole, aria e pollini, giorni
- *   acqua   adesso (con la pioggia di oggi) e orologio (con alba e
- *           tramonto) in alto, i dettagli in bolle, ore e giorni in basso
- *   aurora  riquadri tutti uguali: adesso (con umidita' e pressione),
- *           orologio (con sole e luna), vento (con UV e visibilita'),
- *           prossime ore, aria e pollini (con la pioggia), settimana
- *
- * Ogni "{ Pannello ... }" e' un pannello di vetro: dentro le coordinate
- * sono relative al pannello.
- */
+/* The four themes (cielo, prato, acqua, aurora): layout, colours and how
+ * each adapts to the data chosen in the settings. */
+
 #include <QFontMetrics>
 #include <algorithm>
 #include <cmath>
@@ -43,10 +23,7 @@ static const Tema stile_aurora = {
     "aurora", 0xffffff, 0xa6c6d6, 0x5dffc0, 0x6ab8ff, 0x020f1d, 130, 40, 0x7fffd4, 110, 120,
 };
 
-/* lo spazio fra due pannelli */
 static const int G = 10;
-
-/* --- pezzi ricorrenti ---------------------------------------------- */
 
 static QString U(const char *s)
 {
@@ -74,9 +51,6 @@ static void stato(QPainter &p, const Tema &t, int x, int y, int w, Allinea a)
     ui_testo(p, ui_stato(), ui_font('R', 12), t.testo2, x, y, w, a);
 }
 
-/* Un testo che deve stare su una riga (la citta', ora che puo' essere
- * qualsiasi): carattere piu' piccolo se non ci sta, fino a tre quarti,
- * poi tagliato con "…". */
 static void una_riga(QPainter &p, const QString &s, char peso, int px, QRgb c, int x, int y, int w,
                      Allinea a)
 {
@@ -118,13 +92,11 @@ static QString pioggia_oggi(const meteo_t *m)
                                     ui_num(m->giorni[0].prob, 0, "%"));
 }
 
-/* metri -> km, senza perdere "valore assente" */
 static double km(double metri)
 {
     return metri == METEO_ND ? METEO_ND : metri / 1000;
 }
 
-/* i pollini sopra 1 granulo/m3, dal piu' alto; nd: nessun dato */
 static int pollini_presenti(const meteo_t *m, int *ordine, bool *nd)
 {
     int n = 0;
@@ -139,18 +111,11 @@ static int pollini_presenti(const meteo_t *m, int *ordine, bool *nd)
     return n;
 }
 
-/* --- i blocchi ------------------------------------------------------ */
-
-/* Cio' che i temi dispongono nei pannelli: un dato ciascuno, aria e
- * pollini anche insieme, prossime ore e giorni. */
 enum {
     B_UMIDITA, B_VENTO, B_PRESSIONE, B_PIOGGIA, B_UV, B_VISIBILITA, B_SOLE,
     B_ARIA, B_POLLINI, B_ARIA_POLLINI, B_ORE, B_GIORNI,
 };
 
-/* I riquadri dei dettagli scelti, in ordine di lettura, tranne quelli
- * in salta (bit DATO_*, che il tema mette altrove); aria e pollini in un
- * riquadro solo se ci sono tutti e due e "insieme". */
 static int dettagli(const conf_t *c, int *b, unsigned salta, bool insieme)
 {
     static const int ordine[][2] = {
@@ -175,8 +140,6 @@ static int dettagli(const conf_t *c, int *b, unsigned salta, bool insieme)
     return n;
 }
 
-/* nome, valore, nota: un riquadro piccolo o una bolla; "corta" e' la
- * nota per quando la lunga non ci sta (vuota: la stessa) */
 struct Testi {
     QString nome, valore, nota, corta;
 };
@@ -260,8 +223,6 @@ static Testi testi(int b, const meteo_t *m)
     return s;
 }
 
-/* la nota che sta in larghezza w riga per riga: la lunga, se no la corta
- * (che al limite va a capo) */
 static QString nota_in(const Testi &s, const QFont &f, int w)
 {
     for (const QString *n : { &s.nota, &s.corta }) {
@@ -275,9 +236,6 @@ static QString nota_in(const Testi &s, const QFont &f, int w)
     return s.corta;
 }
 
-/* Un riquadro di dettagli w x h: nome, valore grande, nota (anche su
- * piu' righe). I caratteri crescono con il riquadro, il testo sta al
- * centro in verticale; "destra" resta libero (la bussola). */
 static void riquadro(QPainter &p, const Tema &t, int w, int h, const Testi &s, int destra = 0)
 {
     const int pad = w >= 140 ? 14 : 10, ww = w - 2 * pad - destra;
@@ -302,7 +260,6 @@ static void riquadro(QPainter &p, const Tema &t, int w, int h, const Testi &s, i
     ui_testo(p, nota, ui_font('R', fo), t.testo2, pad, y + hn + hv, ww, SINISTRA);
 }
 
-/* una bolla di diametro d (tema acqua) */
 static void bolla(QPainter &p, const Tema &t, int x, int y, int d, const Testi &s)
 {
     Pannello pan(p, t, x, y, d, d, CERCHIO);
@@ -313,7 +270,6 @@ static void bolla(QPainter &p, const Tema &t, int x, int y, int d, const Testi &
     const int y0 = d / 5, hn = fn * 125 / 100 + 2, hv = fv * 122 / 100;
     ui_testo(p, s.nome, ui_font('R', fn), t.testo2, 0, y0, d, CENTRO);
     ui_testo(p, s.valore, ui_font('M', fv), t.testo, 0, y0 + hn, d, CENTRO);
-    /* nella bolla c'e' posto per una riga sola */
     const QFont &f = ui_font('R', fo);
     const int wn = d - d / 6;
     QString nota = s.nota.section(QLatin1Char('\n'), 0, 0);
@@ -341,8 +297,6 @@ static void blocco_sole(QPainter &p, const Tema &t, const meteo_t *m, int w, int
         riquadro(p, t, w, h, testi(B_SOLE, m));
         return;
     }
-    /* l'arco alto quanto serve (ui_arco_sole: mezzo cerchio largo fino a
-     * w - 60, e le scritte sotto), il tutto al centro in verticale */
     const int arco = std::min(h - 56, (w - 76) / 2 + 34);
     p.translate(0, std::max(0, (h - arco - 54) / 2));
     titolo(p, t, 16, 8, T("Sole e luna"));
@@ -383,7 +337,6 @@ static void blocco_pollini(QPainter &p, const Tema &t, const meteo_t *m, int w, 
     }
 }
 
-/* prossime ore: 24 se c'e' posto, le icone se e' alto */
 static void striscia_ore(QPainter &p, const Tema &t, const meteo_t *m, int w, int h)
 {
     const int n = w >= 440 ? 24 : 12;
@@ -395,8 +348,6 @@ static void striscia_ore(QPainter &p, const Tema &t, const meteo_t *m, int w, in
     ui_grafico_ore(p, t, m, 8, y, w - 16, h - y - 8, n, h >= 180 ? 3 : 0);
 }
 
-/* prossimi giorni: in righe con le barre se il pannello e' alto, in
- * colonne se e' largo */
 static void striscia_giorni(QPainter &p, const Tema &t, const meteo_t *m, int w, int h)
 {
     if (h >= 180 && w >= 240 && h * 10 >= w * 6) {
@@ -430,12 +381,6 @@ static void pannello(QPainter &p, const Tema &t, const meteo_t *m, int b, const 
     blocco(p, t, m, b, r.width(), r.height());
 }
 
-/* --- disposizione --------------------------------------------------- */
-
-/* n celle a griglia in r: righe e colonne perche' le celle siano il piu'
- * possibile della forma "forma" (larghezza/altezza) e non piu' piccole
- * di min_w x min_h; l'ultima riga, se ha meno celle, le allarga. Quante
- * celle: se non ci stanno tutte, le ultime restano fuori. */
 static int griglia(const QRect &r, int n, int min_w, int min_h, double forma, QRect *celle)
 {
     for (; n > 0; n--) {
@@ -444,7 +389,7 @@ static int griglia(const QRect &r, int n, int min_w, int min_h, double forma, QR
         for (int rr = 1; rr <= n; rr++) {
             const int cc = (n + rr - 1) / rr;
             if ((rr - 1) * cc >= n)
-                continue;           /* l'ultima riga sarebbe vuota */
+                continue;
             const int cw = (r.width() - (cc - 1) * G) / cc, ch = (r.height() - (rr - 1) * G) / rr;
             if (cw < min_w || ch < min_h)
                 continue;
@@ -471,8 +416,6 @@ static int griglia(const QRect &r, int n, int min_w, int min_h, double forma, QR
     return 0;
 }
 
-/* Divide l'altezza h da y fra le parti con pref > 0, in proporzione alle
- * altezze preferite, con G fra l'una e l'altra. */
 static void dividi(int y, int h, const int *pref, int n, int *ys, int *hs)
 {
     int somma = 0, k = 0;
@@ -495,9 +438,6 @@ static void dividi(int y, int h, const int *pref, int n, int *ys, int *hs)
     }
 }
 
-/* Adesso in un pannello largo: icona, temperatura in grande e
- * descrizione, al centro; con la citta' anche citta', data e ora in
- * alto. Quando non c'e' altro da mostrare. */
 static void adesso_largo(QPainter &p, const Tema &t, const meteo_t *m, const char *citta, int w, int h)
 {
     int y0 = 0, alto = h - 26;
@@ -525,8 +465,6 @@ static void adesso_largo(QPainter &p, const Tema &t, const meteo_t *m, const cha
     stato(p, t, 0, h - 24, w, CENTRO);
 }
 
-/* --- cielo --------------------------------------------------------- */
-
 static void cielo_adesso(QPainter &p, const Tema &t, const meteo_t *m, int h)
 {
     const int y = (h - 220) / 2;
@@ -551,7 +489,6 @@ static void cielo(QPainter &p, const Tema &t, const meteo_t *m, const conf_t *c)
     const bool ore = ha(c, DATO_ORE), giorni = ha(c, DATO_GIORNI);
     const int alto = ore || giorni ? 246 : 404;
 
-    /* i riquadri a destra di "adesso"; senza, "adesso" prende la riga */
     int b[N_DATI];
     QRect r[N_DATI];
     const int n = griglia(QRect(320, 66, 470, alto), dettagli(c, b, 0, true), 105, 70, 1.27, r);
@@ -575,9 +512,6 @@ static void cielo(QPainter &p, const Tema &t, const meteo_t *m, const conf_t *c)
     }
 }
 
-/* --- prato --------------------------------------------------------- */
-
-/* una riga di dettaglio nella colonna: nome a sinistra, valore a destra */
 static void riga(QPainter &p, const Tema &t, int x, int y, int w, const QString &nome,
                  const QString &valore)
 {
@@ -585,7 +519,6 @@ static void riga(QPainter &p, const Tema &t, int x, int y, int w, const QString 
     ui_testo(p, valore, ui_font('M', 14), t.testo, x, y, w, DESTRA);
 }
 
-/* i dettagli che prato mette in righe nella colonna */
 #define PRATO_RIGHE                                                                           \
     ((1u << DATO_UMIDITA) | (1u << DATO_PRESSIONE) | (1u << DATO_VISIBILITA) |               \
      (1u << DATO_VENTO) | (1u << DATO_UV) | (1u << DATO_PIOGGIA))
@@ -595,13 +528,10 @@ struct Cella {
 };
 struct RigaPrato {
     Cella a, b;
-    int n;                      /* celle: 1 (anche "intera") o 2 */
+    int n;
     bool intera;
 };
 
-/* Le righe: due mezze per riga, il vento da solo su una riga intera. Con
- * i dati predefiniti: umidita' e rugiada, pressione e nuvole, vento, UV
- * e visibilita'. */
 static int righe_prato(const meteo_t *m, const conf_t *c, RigaPrato *r)
 {
     struct {
@@ -626,7 +556,6 @@ static int righe_prato(const meteo_t *m, const conf_t *c, RigaPrato *r)
     metti(DATO_VISIBILITA, T("Visibilità"), ui_num(km(m->visibilita), 0, " km"));
     metti(DATO_PIOGGIA, T("Pioggia"), ui_num(m->giorni[0].prec, 1, " mm"));
     metti(DATO_PIOGGIA, T("Probabilità"), ui_num(m->giorni[0].prob, 0, "%"));
-    /* una mezza riga rimasta sola aspetta la prossima, anche dopo il vento */
     for (int i = 0; i < n; i++) {
         if (celle[i].intera) {
             r[nr++] = { celle[i].c, {}, 1, true };
@@ -648,8 +577,6 @@ static void prato_colonna(QPainter &p, const Tema &t, const meteo_t *m, const co
     orologio(p, 'M', 26, 'O', t.testo, 150, 10, 84, DESTRA);
     orologio(p, 'R', 14, 'D', t.testo2, 16, 40, 220, SINISTRA);
 
-    /* le righe in fondo (fino a 426, poi lo stato), sopra adesso: icona,
-     * temperatura, descrizione, alte 250, al centro dello spazio rimasto */
     RigaPrato r[8];
     const int nr = righe ? righe_prato(m, c, r) : 0;
     const int passo = nr > 4 ? 22 : 26, y_righe = 426 - passo * nr;
@@ -680,9 +607,6 @@ static void prato(QPainter &p, const Tema &t, const meteo_t *m, const conf_t *c)
     ui_sfondo(p, t);
     const bool ore = ha(c, DATO_ORE), giorni = ha(c, DATO_GIORNI);
 
-    /* a destra: prossime ore, i riquadri (sole, aria, pollini), giorni.
-     * Se a destra non c'e' niente, i dettagli delle righe diventano
-     * riquadri a destra; se non c'e' proprio niente, adesso in grande. */
     int b[N_DATI];
     int n = dettagli(c, b, PRATO_RIGHE, true);
     bool righe = true;
@@ -713,8 +637,6 @@ static void prato(QPainter &p, const Tema &t, const meteo_t *m, const conf_t *c)
     if (giorni)
         pannello(p, t, m, B_GIORNI, QRect(270, ys[2], 520, hs[2]), 18);
 }
-
-/* --- acqua --------------------------------------------------------- */
 
 static void acqua_adesso(QPainter &p, const Tema &t, const meteo_t *m, const conf_t *c, int h)
 {
@@ -753,7 +675,6 @@ static void acqua(QPainter &p, const Tema &t, const meteo_t *m, const conf_t *c)
 {
     ui_sfondo(p, t);
     const bool ore = ha(c, DATO_ORE), giorni = ha(c, DATO_GIORNI), strisce = ore || giorni;
-    /* sole e pioggia vanno nei pannelli in alto, aria e pollini in due bolle */
     int b[N_DATI];
     const int n = dettagli(c, b, (1u << DATO_SOLE) | (1u << DATO_PIOGGIA), false);
     const int alto = n ? 200 : strisce ? 330 : 460, alto_bolle = strisce ? 120 : 250;
@@ -782,10 +703,6 @@ static void acqua(QPainter &p, const Tema &t, const meteo_t *m, const conf_t *c)
     }
 }
 
-/* --- aurora -------------------------------------------------------- */
-
-/* Le celle di aurora hanno il disegno pensato per 253 x 225 (sei celle):
- * piu' grandi, il contenuto sta al centro. */
 static void al_centro(QPainter &p, int w, int h, int cw, int ch)
 {
     p.translate(std::max(0, (w - cw) / 2), std::max(0, (h - ch) / 2));
@@ -836,7 +753,6 @@ static void aurora_vento(QPainter &p, const Tema &t, const meteo_t *m, const con
     const bool ve = ha(c, DATO_VENTO), uv = ha(c, DATO_UV), vi = ha(c, DATO_VISIBILITA);
     al_centro(p, w, h, 253, 225);
     if (!ve) {
-        /* senza vento, UV e visibilita' in grande */
         int y = uv && vi ? 30 : 80;
         if (uv) {
             ui_dato(p, t, 20, y, 213, T("Indice UV"), ui_num(m->uv, 0, ""),
@@ -871,7 +787,6 @@ static void aurora_aria(QPainter &p, const Tema &t, const meteo_t *m, const conf
         riquadro(p, t, w, h, testi(B_PIOGGIA, m));
         return;
     }
-    /* alta piu' di 225, il contenuto sta al centro */
     const int hc = std::min(h, 225);
     p.translate(0, (h - hc) / 2);
     if (!ar) {

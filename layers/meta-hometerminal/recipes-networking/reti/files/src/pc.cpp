@@ -1,15 +1,5 @@
-/*
- * reti - prova sul PC: il disegno in memoria (Qt "offscreen",
- * niente Wayland), wpa_supplicant e l'indirizzo finti (wpa-pc.c, qui
- * sotto), i tasti li preme un copione e l'orologio e' finto (i 30 s
- * d'attesa passano subito). Salva uno screenshot per ogni passo e
- * controlla le reti salvate alla fine.
- *
- *   reti-pc <cartella per gli screenshot> [cartella dei font]
- *
- * E' il binario per la scheda (ARM): si lancia con qemu-arm
- * (pc/prova-sul-pc della recipe).
- */
+/* PC test of reti: offscreen, fake supplicant and address, screenshots. */
+
 #include <QGuiApplication>
 #include <QImage>
 #include <cstdio>
@@ -31,8 +21,6 @@ static uint32_t ms;
 static const char *cartella;
 static int errori;
 
-/* --- indirizzo finto --------------------------------------------------- */
-
 extern "C" {
 int ind_apri(void) { return -1; }
 int ind_fd(void) { return -1; }
@@ -44,8 +32,6 @@ void ind_attuale(const char *iface, char *buf, size_t n)
     snprintf(buf, n, "%s", wpa_pc_attuale() == 0 ? "192.168.1.50" : "192.168.1.77");
 }
 }
-
-/* --- schermo in memoria ------------------------------------------------ */
 
 static void salva(const char *nome)
 {
@@ -59,8 +45,6 @@ static void salva(const char *nome)
     img.convertToFormat(QImage::Format_RGB16).save(QString::fromLocal8Bit(f));
 }
 
-/* il tempo che passa: gli eventi del supplicant finto e il passo della
- * prova ogni 500 ms, come i timer veri */
 static void avanza(uint32_t quanto)
 {
     for (uint32_t t = 0; t < quanto; t += 10) {
@@ -103,7 +87,6 @@ int main(int argc, char **argv)
     avanza(300);
     salva("1-elenco");
 
-    /* Vodafone (salvata, terza per segnale): password sbagliata */
     tasto(TASTO_GIU);
     tasto(TASTO_GIU);
     salva("2-scelta");
@@ -121,10 +104,9 @@ int main(int argc, char **argv)
     verifica(wpa_pc_attuale() == 0, "password sbagliata: si resta su CasaRossi");
     tasto(TASTO_INVIO);
 
-    /* stessa rete, password giusta */
     tasto(TASTO_INVIO);
     tasti("password-giusta");
-    tasto(TASTO_TAB);                   /* mostra la password */
+    tasto(TASTO_TAB);
     salva("6-mostrata");
     tasto(TASTO_INVIO);
     avanza(1500);
@@ -135,8 +117,6 @@ int main(int argc, char **argv)
     avanza(300);
     salva("8-elenco-dopo");
 
-    /* rete WEP (Vecchia, la penultima): non gestita. La scelta resta su
-     * Vodafone (terza) anche dopo l'aggiornamento dell'elenco. */
     for (int i = 0; i < 5; i++)
         tasto(TASTO_GIU);
     tasto(TASTO_INVIO);
@@ -144,8 +124,6 @@ int main(int argc, char **argv)
     verifica(wpa_pc_attuale() != 0, "rete WEP: nessun tentativo");
     tasto(TASTO_ESC);
 
-    /* la rete lontana (l'ultima): nessuna risposta, dopo 30 s si torna
-     * alla rete di prima */
     int prima = wpa_pc_attuale();
     tasto(TASTO_GIU);
     tasto(TASTO_INVIO);

@@ -1,3 +1,5 @@
+# WiFi with the USB dongle: firmware, wpa_supplicant and DHCP, all named
+# explicitly (NO_RECOMMENDATIONS).
 SUMMARY = "HomeTerminal - WiFi con chiavetta USB MT7601U, in DHCP"
 DESCRIPTION = "File di rete per wlan0 (DHCP), wait-online che si \
 accontenta di una sola interfaccia, e tutto cio' che serve alla \
@@ -31,21 +33,6 @@ FILES:${PN} = " \
     ${sysconfdir}/systemd/system/systemd-networkd-wait-online.service.d \
 "
 
-# Tutto esplicito (NO_RECOMMENDATIONS nell'immagine):
-#   wpa-supplicant          associa wlan0 alla rete (config e avvio
-#                           nel suo bbappend, da crypto/wifi)
-#   wpa-supplicant-cli      wpa_cli: "wpa_cli -i wlan0 status", scan
-#   linux-firmware-mt7601u  il firmware che il driver mt7601u carica
-#                           all'inserimento; senza, la chiavetta non
-#                           crea nemmeno wlan0
-#   wireless-regdb-static   regulatory.db firmato: il kernel lo vuole
-#                           firmato (CFG80211_REQUIRE_SIGNED_REGDB) e
-#                           senza resta sulle regole "mondiali", senza i
-#                           canali 12 e 13
-#   iw                      diagnostica: "iw dev", "iw wlan0 link"
-#   systemd-networkd        legge il file .network
-# Il driver (mt7601u.ko, cfg80211, mac80211) e' fra i kernel-modules
-# installati dall'immagine.
 RDEPENDS:${PN} = " \
     systemd-networkd \
     wpa-supplicant \

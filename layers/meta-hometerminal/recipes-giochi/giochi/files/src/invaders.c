@@ -1,44 +1,5 @@
-/*
- * invaders - Space Invaders per la stazione (un gioco di giochi.c,
- * vedi gioco.h), in C senza librerie grafiche.
- *
- * Le regole dell'originale (Taito, 1978):
- *   - 55 invasori in 5 file da 11: in alto i calamari (30 punti), poi due
- *     file di granchi (20) e due di polpi (10).
- *   - La formazione avanza a scatti di 2 pixel, ma a ogni fotogramma si
- *     muove un solo invasore: meno ne restano, piu' la formazione e'
- *     veloce. L'ultimo rimasto corre (3 pixel a destra, 2 a sinistra).
- *     Quando uno tocca il bordo, tutti scendono di 8 e cambiano verso.
- *   - Tre tipi di colpo alieno, al massimo uno per tipo sullo schermo: il
- *     "rotante" parte dalla colonna sopra il cannone, lo "stantuffo" e lo
- *     "zig-zag" seguono le tabelle di colonne dell'originale. Lo
- *     stantuffo non spara se resta un solo invasore, lo zig-zag mentre
- *     passa il disco volante. Piu' alto il punteggio, piu' spesso sparano;
- *     con 8 invasori o meno i colpi scendono piu' veloci.
- *   - Il cannone ha un solo colpo sullo schermo. Un colpo del cannone che
- *     incontra un colpo alieno li distrugge entrambi.
- *   - Quattro scudi che si sbriciolano sotto i colpi di tutti e sotto gli
- *     invasori che ci passano sopra; tornano nuovi a ogni ondata.
- *   - Il disco volante passa in alto ogni 25 secondi circa, se restano
- *     almeno 8 invasori: 50, 100, 150 o 300 punti a seconda di quanti
- *     colpi si sono sparati (300 al 23esimo colpo e poi ogni 15). Entra da
- *     destra o da sinistra secondo i colpi pari o dispari.
- *   - 3 vite, una in piu' a 1500 punti. Se gli invasori arrivano all'altezza
- *     del cannone la partita finisce, con qualunque numero di vite.
- *   - Ogni nuova ondata parte piu' in basso (tabella dell'originale), fino
- *     a ricominciare.
- *   - Le fasce colorate della pellicola sullo schermo dell'originale: rosso
- *     in alto, verde in basso (scudi, cannone, vite), bianco in mezzo.
- * Niente suono: la scheda non ha un'uscita audio.
- *
- * Tasti: frecce sinistra/destra muovono, spazio spara (e inizia la
- * partita), P pausa; Esc (giochi.c) torna alla scelta del gioco.
- *
- * Il campo di gioco e' quello dell'originale, 224 pixel di larghezza,
- * alto 240 (senza le scritte, che stanno ai lati), disegnato a scala 2 al
- * centro dello schermo 800x480. Il record resta in
- * ~/.local/share/giochi/invaders.record.
- */
+/* Space Invaders (Taito, 1978): the original 224-pixel-wide field, scaled x2. */
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -47,14 +8,12 @@
 #include "grafica.h"
 #include "record.h"
 
-/* --- il campo --------------------------------------------------------- */
-
-#define CL 224                          /* larghezza logica */
-#define CA 240                          /* altezza logica */
+#define CL 224
+#define CA 240
 #define SCALA 2
-#define CX ((SCHERMO_L - CL * SCALA) / 2)   /* 176: inizio a schermo */
+#define CX ((SCHERMO_L - CL * SCALA) / 2)
 
-#define Y_ROSSO 32                      /* fasce della pellicola */
+#define Y_ROSSO 32
 #define Y_VERDE 168
 #define Y_UFO 20
 #define Y_FORMAZIONE 48
@@ -62,23 +21,21 @@
 #define Y_GIOCATORE 208
 #define Y_TERRA 220
 #define Y_VITE 226
-#define Y_ALTO 28                       /* il colpo del cannone esplode qui */
-#define X_MIN 8                         /* bordi della formazione */
+#define Y_ALTO 28
+#define X_MIN 8
 #define X_MAX 216
-#define CELLA 16                        /* passo fra gli invasori */
-#define LARGO 12                        /* larghezza utile di un invasore */
+#define CELLA 16
+#define LARGO 12
 #define RIGHE 5
 #define COLONNE 11
 
-#define FOTOGRAMMI_UFO 1536             /* ~25 s */
+#define FOTOGRAMMI_UFO 1536
 
 static uint8_t campo_px[CA * CL];
 static uint8_t scudi_px[CA * CL];
 static campo_t campo = { campo_px, CL, CA };
 static campo_t scudi = { scudi_px, CL, CA };
 #define SCUDO(x, y) scudi_px[(y) * CL + (x)]
-
-/* --- gli sprite (dalla grafica dell'originale) ------------------------ */
 
 static const char *const CALAMARO_A[] = {
     "...##...", "..####..", ".######.", "##.##.##",
@@ -137,18 +94,14 @@ static const char *const MORTE_B[] = {
     "...#######....#.", "..###########...", ".#############..",
     "##############.#", "################",
 };
-/* esplosione del colpo del cannone in alto o su uno scudo (anche come
- * maschera che "morde" lo scudo) */
 static const char *const BOTTO_ALTO[] = {
     "#...#..#", "..#...#.", ".######.", "########",
     ".######.", "..#..#..", ".#...#..", "#..#...#",
 };
-/* esplosione di un colpo alieno a terra o su uno scudo */
 static const char *const BOTTO_BASSO[] = {
     "#...#.", "..#..#", ".####.", "######",
     ".####.", "#.##.#", "..#...", "#...#.",
 };
-/* i tre colpi alieni, 3x7, quattro fotogrammi ciascuno */
 static const char *const ROTANTE[4][7] = {
     { ".#.", ".#.", ".#.", "##.", ".#.", ".#.", ".#." },
     { ".#.", ".#.", ".#.", ".#.", ".##", ".#.", ".#." },
@@ -194,21 +147,13 @@ static void carica_sprite(void)
     }
 }
 
-/* --- tabelle dell'originale ------------------------------------------ */
-
-/* colonne (da 1) da cui partono stantuffo e zig-zag */
 static const int tab_stantuffo[16] = { 1, 7, 1, 1, 1, 4, 11, 1, 6, 3, 1, 1, 11, 9, 2, 8 };
 static const int tab_zigzag[15] = { 11, 1, 6, 3, 1, 1, 11, 9, 2, 8, 2, 11, 4, 7, 10 };
-/* punti del disco volante, secondo i colpi sparati */
 static const int tab_ufo[15] = {
     100, 50, 50, 100, 150, 100, 100, 50, 300, 100, 100, 100, 50, 150, 100,
 };
-/* quanto piu' in basso parte ogni ondata (dalla seconda in poi l'originale
- * usa 0x60, 0x50, 0x48... rispetto a 0x78) */
 static const int tab_ondate[9] = { 0, 24, 40, 48, 48, 48, 56, 56, 56 };
 static const int punti_fila[3] = { 30, 20, 10 };
-
-/* --- lo stato --------------------------------------------------------- */
 
 enum { TITOLO, GIOCO, MORTE, ONDATA, FINE };
 
@@ -218,7 +163,7 @@ typedef struct {
 
 typedef struct {
     int attivo, x, y, anim;
-    int botto;          /* > 0: sta esplodendo (fotogrammi rimasti) */
+    int botto;
 } colpo_t;
 
 static int stato = TITOLO, pausa, timer;
@@ -230,9 +175,9 @@ static alieno_t alieni[RIGHE][COLONNE];
 static int vivi, verso, scendi, cursore;
 static struct { int timer, x, y; } esplosione;
 
-static int gx;                                  /* x del cannone */
-static colpo_t colpo;                           /* colpo del cannone */
-static colpo_t colpi_alieni[3];                 /* rotante, stantuffo, zig-zag */
+static int gx;
+static colpo_t colpo;
+static colpo_t colpi_alieni[3];
 static int da_ultimo_sparo, i_stantuffo, i_zigzag;
 
 static struct {
@@ -249,14 +194,10 @@ static int x_sprite(int r, int x)
     return x + (LARGO - s_alieno[tipo_fila(r)][0].l) / 2;
 }
 
-/* --- record ---------------------------------------------------------- */
-
 static void salva_record(void)
 {
     record_salva("invaders", record);
 }
-
-/* --- inizio partita e ondate ------------------------------------------ */
 
 static void metti_scudi(void)
 {
@@ -309,14 +250,11 @@ static void aggiungi_punti(int n)
         record = punti;
 }
 
-/* --- collisioni ------------------------------------------------------ */
-
 static int sovrapposti(int ax, int ay, int aw, int ah, int bx, int by, int bw, int bh)
 {
     return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
 }
 
-/* il primo pixel di scudo sotto lo sprite s in (x, y), -1 se nessuno */
 static int tocca_scudo(const sprite_t *s, int x, int y, int *hx, int *hy)
 {
     for (int r = 0; r < s->a; r++)
@@ -331,7 +269,6 @@ static int tocca_scudo(const sprite_t *s, int x, int y, int *hx, int *hy)
     return 0;
 }
 
-/* "morde" lo scudo con la forma dell'esplosione centrata in (cx, cy) */
 static void morde_scudo(const sprite_t *m, int cx, int cy)
 {
     int x0 = cx - m->l / 2, y0 = cy - m->a / 2;
@@ -342,8 +279,6 @@ static void morde_scudo(const sprite_t *m, int cx, int cy)
                 SCUDO(px, py) = 0;
         }
 }
-
-/* --- il cannone e il suo colpo --------------------------------------- */
 
 static void muovi_cannone(const tasti_t *t)
 {
@@ -403,7 +338,7 @@ static void muovi_colpo(void)
                 vivi--;
                 colpo.attivo = 0;
                 aggiungi_punti(punti_fila[tipo_fila(r)]);
-                esplosione.timer = 16;      /* la formazione si ferma */
+                esplosione.timer = 16;
                 esplosione.x = a->x - 1;
                 esplosione.y = a->y;
                 return;
@@ -418,8 +353,6 @@ static void muovi_colpo(void)
             return;
         }
 }
-
-/* --- la formazione ------------------------------------------------------ */
 
 static int bordo_toccato(void)
 {
@@ -442,8 +375,6 @@ static void fine_passata(void)
     }
 }
 
-/* Un invasore per fotogramma, dal basso a sinistra verso l'alto a destra,
- * come l'originale: da qui viene l'accelerazione. */
 static void muovi_formazione(void)
 {
     if (vivi == 0)
@@ -460,7 +391,7 @@ static void muovi_formazione(void)
             else
                 a->x += vivi == 1 ? (verso > 0 ? 3 : -2) : 2 * verso;
             a->anim ^= 1;
-            if (a->y + 8 > Y_SCUDI)         /* passando cancella gli scudi */
+            if (a->y + 8 > Y_SCUDI)
                 for (int y = a->y; y < a->y + 8 && y < CA; y++)
                     for (int x = a->x; x < a->x + LARGO && x < CL; x++)
                         if (x >= 0 && y >= 0)
@@ -475,8 +406,6 @@ static void muovi_formazione(void)
     }
 }
 
-/* --- i colpi alieni ----------------------------------------------------- */
-
 static int ricarica(void)
 {
     if (punti < 200) return 48;
@@ -486,7 +415,6 @@ static int ricarica(void)
     return 7;
 }
 
-/* l'invasore piu' in basso della colonna c, NULL se la colonna e' vuota */
 static alieno_t *piu_basso(int c)
 {
     for (int r = RIGHE - 1; r >= 0; r--)
@@ -574,8 +502,6 @@ static void muovi_colpi_alieni(void)
     }
 }
 
-/* --- il disco volante -------------------------------------------------- */
-
 static void muovi_ufo(void)
 {
     if (ufo.punti_timer)
@@ -595,8 +521,6 @@ static void muovi_ufo(void)
     if (ufo.x > CL || ufo.x < -s_ufo.l)
         ufo.attivo = 0;
 }
-
-/* --- un fotogramma di gioco ------------------------------------------ */
 
 static void aggiorna(const tasti_t *t)
 {
@@ -660,8 +584,6 @@ static void aggiorna(const tasti_t *t)
         break;
     }
 }
-
-/* --- disegno ---------------------------------------------------------- */
 
 static void disegna_titolo(void)
 {
@@ -741,7 +663,6 @@ static void disegna_campo(void)
         campo_testo_centrato(&campo, 140, 2, "PAUSA");
 }
 
-/* campo logico -> schermo a scala 2, con le fasce della pellicola */
 static void espandi(tela_t *t)
 {
     const uint16_t rosso = rgb(255, 50, 50), bianco = rgb(255, 255, 255),
@@ -758,8 +679,6 @@ static void espandi(tela_t *t)
     }
 }
 
-/* I lati: punteggi a sinistra, tabella e tasti a destra. Si ridisegnano
- * solo quando cambia qualcosa (in entrambi i buffer: due volte). */
 static int lati_ultimi[5], lati_da_fare;
 
 static void disegna_lati(tela_t *t)
@@ -812,8 +731,6 @@ static void disegna_lati(tela_t *t)
     snprintf(b, sizeof(b), "ESC  %s", esc_porta_a());
     tela_testo(t, x, 372, 2, bianco, b);
 }
-
-/* --- il gioco per giochi.c ------------------------------------------ */
 
 static void entra(void)
 {
