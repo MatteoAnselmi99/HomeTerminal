@@ -1,0 +1,527 @@
+#!/bin/sh
+# applica - mette in pratica una configurazione dei servizi della stazione:
+#
+#   applica fileserver | monitor | pihole | firewall
+#
+# Le applicazioni della scrivania (file-server, monitor,
+# custom-pihole, firewall) scrivono /etc/servizi/<nome>.conf
+# (cartella del gruppo servizi); applica@<nome>.path se ne accorge
+# e lancia applica@<nome>.service, cioe' questo script, come root.
+# Gira anche all'avvio, per rimettere tutto come dicono i file.
+#
+# I valori dei file vengono da un utente: qui si controllano tutti
+# (numeri, indirizzi, nomi) prima di metterli in smb.conf, nelle regole
+# di nftables o nella configurazione di Pi-hole.
+#
+# L'esito va in /run/servizi/<nome>.stato, che le applicazioni
+# guardano con inotify:
+#   esito=ok | lavoro | errore
+#   messaggio=...
+#
+# Prova sul PC, senza toccare niente del sistema:
+#   HOMETERMINAL_RADICE=/tmp/r applica firewall
+# legge e scrive sotto /tmp/r e stampa i comandi che darebbe ("PROVA:").
+
+set -u
+NOME=${1:-}
+R=${HOMETERMINAL_RADICE:-}
+DIR=$R/etc/servizi
+CONF=$DIR/$NOME.conf
+RUN=$R/run/servizi
+GENERATI=$R/var/lib/servizi
+UTENTE=@UTENTE@
+CONDIVISA=/srv/condivisa
+LAN_NETWORK=$R/etc/systemd/network/10-lan.network
+WIFI_NETWORK=$R/etc/systemd/network/20-wifi.network
+
+# --- pezzi comuni --------------------------------------------------------
+
+# un comando che cambia il sistema; sul PC solo stampato
+esegui() {
+    if [ -n "$R" ]; then
+        echo "PROVA: $*"
+        return 0
+    fi
+    "$@"
+}
+
+# leggi <chiave> [<predefinito>]: l'ultimo "chiave = valore" della copia
+leggi() {
+    v=$(sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$COPIA" | tail -n 1 |
+        sed 's/[[:space:]]*$//')
+    if [ -n "$v" ]; then printf '%s' "$v"; else printf '%s' "${2:-}"; fi
+}
+
+# leggi_da <file> <chiave> [<predefinito>]: lo stesso da un altro file
+leggi_da() {
+    v=$(sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" "$1" 2>/dev/null | tail -n 1 |
+        sed 's/[[:space:]]*$//')
+    if [ -n "$v" ]; then printf '%s' "$v"; else printf '%s' "${3:-}"; fi
+}
+
+si() {
+    case "$1" in si|sì|yes|1|true|acceso) return 0 ;; esac
+    return 1
+}
+
+stato() {
+    mkdir -p "$RUN"
+    printf 'esito=%s\nmessaggio=%s\nquando=%s\n' "$1" "$2" "$(date +%s)" > "$RUN/.$NOME.nuovo"
+    mv -f "$RUN/.$NOME.nuovo" "$RUN/$NOME.stato"
+    printf '%s: %s: %s\n' "$NOME" "$1" "$2"
+}
+
+errore() {
+    stato errore "$1"
+    exit 1
+}
+
+# numero <valore> <min> <max>: intero decimale nell'intervallo
+numero() {
+    case "$1" in ''|*[!0-9]*) return 1 ;; esac
+    [ ${#1} -le 6 ] && [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]
+}
+
+# ipv4 <valore>: quattro numeri da 0 a 255
+ipv4() {
+    vecchio_ifs=$IFS
+    IFS=.
+    set -- $1
+    IFS=$vecchio_ifs
+    [ $# -eq 4 ] || return 1
+    for n in "$@"; do numero "$n" 0 255 || return 1; done
+}
+
+# cambia <file> <nuovo>: mette il nuovo al posto del file se e' diverso;
+# vero se e' cambiato
+cambia() {
+    if [ -f "$1" ] && cmp -s "$1" "$2"; then
+        rm -f "$2"
+        return 1
+    fi
+    mkdir -p "$(dirname "$1")"
+    chmod 0644 "$2"
+    mv -f "$2" "$1"
+    return 0
+}
+
+# servizio <unit> acceso|spento [riavvia]
+servizio() {
+    if [ "$2" = acceso ]; then
+        esegui systemctl enable --quiet "$1" || return 1
+        if [ "${3:-0}" = 1 ]; then
+            esegui systemctl restart "$1" || return 1
+        else
+            esegui systemctl start "$1" || return 1
+        fi
+        [ -n "$R" ] || systemctl is-active --quiet "$1"
+    else
+        esegui systemctl disable --quiet --now "$1"
+    fi
+}
+
+# l'indirizzo e la rete di casa, dalla configurazione di eth0 (e non da
+# "ip addr": all'avvio il firewall parte prima della rete)
+indirizzo_lan() {
+    a=$(sed -n 's/^[[:space:]]*Address[[:space:]]*=[[:space:]]*//p' "$LAN_NETWORK" | head -n 1)
+    IP=${a%/*}
+    PREFISSO=${a#*/}
+    ROUTER=$(sed -n 's/^[[:space:]]*Gateway[[:space:]]*=[[:space:]]*//p' "$LAN_NETWORK" | head -n 1)
+    ipv4 "$IP" && numero "$PREFISSO" 8 30 && ipv4 "$ROUTER" ||
+        errore "non riesco a leggere indirizzo e gateway di eth0 da $LAN_NETWORK"
+    # la rete: l'indirizzo con i bit dell'host azzerati
+    vecchio_ifs=$IFS
+    IFS=.
+    set -- $IP
+    IFS=$vecchio_ifs
+    n=$(( ($1 << 24) | ($2 << 16) | ($3 << 8) | $4 ))
+    m=$(( (0xffffffff << (32 - PREFISSO)) & 0xffffffff ))
+    n=$(( n & m ))
+    RETE="$(( (n >> 24) & 255 )).$(( (n >> 16) & 255 )).$(( (n >> 8) & 255 )).$(( n & 255 ))/$PREFISSO"
+}
+
+# --- file server: Samba, una cartella senza password ------------------
+
+applica_fileserver() {
+    nome=$(leggi nome condivisa)
+    case "$nome" in
+        '' | *[!A-Za-z0-9_-]*) errore "nome della condivisione non valido: lettere, cifre, - e _" ;;
+    esac
+    [ ${#nome} -le 24 ] || errore "nome della condivisione troppo lungo (al massimo 24 caratteri)"
+    if si "$(leggi scrittura si)"; then sola=no; else sola=yes; fi
+
+    mkdir -p "$R$CONDIVISA"
+    if [ -z "$R" ]; then
+        chown "$UTENTE:$UTENTE" "$CONDIVISA"
+        chmod 0775 "$CONDIVISA"
+    fi
+
+    t=$(mktemp)
+    cat > "$t" <<EOF
+# Scritto da /usr/libexec/servizi/applica, da
+# /etc/servizi/fileserver.conf (applicazione File server della
+# scrivania): le modifiche fatte qui a mano si perdono al prossimo
+# salvataggio.
+[global]
+   workgroup = WORKGROUP
+   server string = HomeTerminal (BeagleBone)
+   server role = standalone server
+   # senza password: chiunque e' "ospite", e l'ospite scrive come $UTENTE
+   security = user
+   map to guest = Bad User
+   guest account = nobody
+   # SMB2 e SMB3 (niente SMB1, ne' NetBIOS: si entra con l'indirizzo)
+   server min protocol = SMB2
+   disable netbios = yes
+   smb ports = 445
+   # niente stampanti
+   load printers = no
+   printing = bsd
+   printcap name = /dev/null
+   disable spoolss = yes
+   logging = systemd
+   log level = 1
+
+[$nome]
+   comment = Cartella condivisa della BeagleBone
+   path = $CONDIVISA
+   browseable = yes
+   guest ok = yes
+   guest only = yes
+   read only = $sola
+   force user = $UTENTE
+   force group = $UTENTE
+   create mask = 0664
+   directory mask = 0775
+EOF
+    riavvia=0
+    cambia "$R/etc/samba/smb.conf" "$t" && riavvia=1
+    if si "$(leggi acceso no)"; then
+        servizio smb.service acceso $riavvia ||
+            errore "smbd non parte: journalctl -u smb"
+        indirizzo_lan
+        stato ok "Acceso: \\\\$IP\\$nome (Windows), smb://$IP/$nome (Mac, Linux)"
+    else
+        servizio smb.service spento
+        stato ok "Spento"
+    fi
+}
+
+# --- monitor di rete: monitord --------------------------------
+
+applica_monitor() {
+    ifc=$(leggi interfaccia eth0)
+    case "$ifc" in eth0 | wlan0) ;; *) errore "interfaccia non valida: $ifc" ;; esac
+    min=$(leggi intervallo 5)
+    numero "$min" 1 1440 || errore "intervallo non valido: $min minuti"
+    if si "$(leggi acceso no)"; then
+        # il demone legge da se' monitor.conf: si riavvia per rileggerlo
+        servizio monitord.service acceso 1 ||
+            errore "monitord non parte: journalctl -u monitord"
+        stato ok "Acceso: $ifc, una scansione ogni $min minuti"
+    else
+        servizio monitord.service spento
+        stato ok "Spento"
+    fi
+}
+
+# --- Pi-hole -----------------------------------------------------------
+
+# un valore della configurazione di FTL (/etc/pihole/pihole.toml)
+ftl_config() {
+    esegui /usr/bin/pihole-FTL --config "$1" "$2" > /dev/null
+}
+
+applica_pihole() {
+    up=$(leggi upstream "1.1.1.1 1.0.0.1")
+    json=
+    for s in $up; do
+        ipv4 "$s" || errore "server DNS non valido: $s"
+        json="$json${json:+,}\"$s\""
+    done
+    [ -n "$json" ] || errore "serve almeno un server DNS a cui chiedere"
+    pw=$(leggi password "")
+    case "$pw" in *[![:print:]]* | *\"* | *\\*) errore "la password non puo' contenere \" o \\" ;; esac
+
+    if ! si "$(leggi acceso no)"; then
+        servizio pihole-FTL.service spento
+        stato ok "Spento"
+        avvisa_firewall
+        return
+    fi
+
+    stato lavoro "Configuro Pi-hole..."
+    ftl_config dns.upstreams "[$json]" || errore "pihole-FTL --config non funziona"
+    # BIND: solo sugli indirizzi di eth0 (e su 127.0.0.1): 127.0.0.53 e'
+    # di systemd-resolved, che resta il DNS della scheda stessa
+    ftl_config dns.listeningMode BIND
+    ftl_config dns.interface eth0
+    # niente NTP di FTL (server sulla porta 123 e orologio): l'ora la
+    # tiene systemd-timesyncd, e due che la regolano si pestano i piedi
+    ftl_config ntp.ipv4.active false
+    ftl_config ntp.ipv6.active false
+    ftl_config ntp.sync.active false
+    # la password del pannello web, solo se e' cambiata (FTL la tiene
+    # come hash; qui resta l'impronta dell'ultima messa)
+    impronta=$(printf '%s' "$pw" | sha256sum | cut -d ' ' -f 1)
+    mkdir -p "$GENERATI"
+    if [ "$(cat "$GENERATI/pihole.password" 2>/dev/null)" != "$impronta" ]; then
+        ftl_config webserver.api.password "$pw" || errore "non riesco a impostare la password"
+        echo "$impronta" > "$GENERATI/pihole.password"
+        chmod 0600 "$GENERATI/pihole.password"
+    fi
+    [ -n "$R" ] || chown -R pihole:pihole /etc/pihole
+
+    servizio pihole-FTL.service acceso ||
+        errore "pihole-FTL non parte: journalctl -u pihole-FTL"
+
+    # la prima volta le liste dei domini da bloccare (servono internet e
+    # un paio di minuti); poi le aggiorna una volta la settimana il cron
+    if [ ! -s "$R/etc/pihole/gravity.db" ]; then
+        stato lavoro "Scarico le liste dei domini da bloccare..."
+        if ! esegui /usr/bin/pihole -g > /dev/null 2>&1; then
+            indirizzo_lan
+            stato errore "Acceso, ma le liste non sono arrivate (internet?): pulsante Aggiorna le liste"
+            avvisa_firewall
+            exit 1
+        fi
+    fi
+    indirizzo_lan
+    stato ok "Acceso: DNS su $IP, pannello su http://$IP/admin"
+    avvisa_firewall
+}
+
+# il DHCP del firewall da' come DNS Pi-hole o il router: se Pi-hole
+# cambia, il firewall va riapplicato
+avvisa_firewall() {
+    if si "$(leggi_da "$DIR/firewall.conf" acceso no)" &&
+       si "$(leggi_da "$DIR/firewall.conf" dhcp no)"; then
+        esegui systemctl start --no-block applica@firewall.service
+    fi
+}
+
+# --- firewall ------------------------------------------------------------
+
+applica_firewall() {
+    tabella=$GENERATI/firewall.nft
+    dhcp_lan=$R/etc/systemd/network/10-lan.network.d/50-firewall.conf
+    dhcp_wifi=$R/etc/systemd/network/20-wifi.network.d/50-firewall.conf
+    mkdir -p "$GENERATI"
+
+    if ! si "$(leggi acceso no)"; then
+        esegui nft delete table inet hometerminal 2> /dev/null
+        rm -f "$tabella"
+        esegui sysctl -q -w net.ipv4.ip_forward=0
+        if [ -f "$dhcp_lan" ] || [ -f "$dhcp_wifi" ]; then
+            rm -f "$dhcp_lan" "$dhcp_wifi"
+            esegui networkctl reload
+        fi
+        stato ok "Spento: nessuna regola, la scheda non fa da gateway"
+        return
+    fi
+
+    indirizzo_lan
+    gw=0
+    si "$(leggi gateway no)" && gw=1
+    dhcp=0
+    [ $gw = 1 ] && si "$(leggi dhcp no)" && dhcp=1
+    da=$(leggi dhcp_da 100)
+    a=$(leggi dhcp_a 199)
+    numero "$da" 2 254 && numero "$a" 2 254 && [ "$da" -le "$a" ] ||
+        errore "intervallo DHCP non valido: da $da a $a"
+
+    bloccati=
+    for m in $(leggi bloccati ""); do
+        m=$(printf '%s' "$m" | tr 'A-F' 'a-f')
+        printf '%s' "$m" | grep -qE '^[0-9a-f]{2}(:[0-9a-f]{2}){5}$' ||
+            errore "indirizzo MAC non valido: $m"
+        bloccati="$bloccati${bloccati:+, }$m"
+    done
+    porte=
+    for p in $(leggi porte ""); do
+        case "$p" in
+            *-*) numero "${p%-*}" 1 65535 && numero "${p#*-}" 1 65535 &&
+                     [ "${p%-*}" -lt "${p#*-}" ] || errore "porte non valide: $p" ;;
+            *) numero "$p" 1 65535 || errore "porta non valida: $p" ;;
+        esac
+        porte="$porte${porte:+, }$p"
+    done
+    servizi=$(leggi servizi "ssh fileserver pihole ping")
+    ingresso=
+    for s in $servizi; do
+        case "$s" in
+            ssh) ingresso="$ingresso
+        tcp dport 22 accept comment \"SSH\"" ;;
+            fileserver) ingresso="$ingresso
+        tcp dport 445 accept comment \"file server (Samba)\"" ;;
+            pihole) ingresso="$ingresso
+        udp dport 53 accept comment \"Pi-hole, DNS\"
+        tcp dport { 53, 80, 443 } accept comment \"Pi-hole, DNS e pannello web\"" ;;
+            ping) ingresso="$ingresso
+        icmp type echo-request limit rate 10/second accept comment \"ping\"" ;;
+            *) errore "servizio sconosciuto: $s" ;;
+        esac
+    done
+
+    t=$(mktemp)
+    {
+        cat <<EOF
+#!/usr/sbin/nft -f
+# Scritto da /usr/libexec/servizi/applica, da
+# /etc/servizi/firewall.conf (applicazione Firewall della
+# scrivania). Una tabella sola, sostituita tutta insieme.
+table inet hometerminal
+delete table inet hometerminal
+
+table inet hometerminal {
+EOF
+        if [ -n "$bloccati" ]; then
+            cat <<EOF
+    # dispositivi senza internet
+    set bloccati {
+        type ether_addr
+        elements = { $bloccati }
+    }
+
+EOF
+        fi
+        cat <<EOF
+    # la scheda stessa: solo i servizi scelti
+    chain ingresso {
+        type filter hook input priority filter; policy drop;
+        iif lo accept
+        ct state established,related accept
+        ct state invalid drop
+        # IPv6 non funziona senza ICMPv6 (vicini, router)
+        meta l4proto ipv6-icmp accept
+        # risposte DHCP per il WiFi della scheda
+        udp dport 68 accept$ingresso
+EOF
+        [ $dhcp = 1 ] && echo '        udp dport 67 iifname "eth0" accept comment "server DHCP"'
+        cat <<EOF
+        limit rate 6/minute log prefix "firewall, ingresso bloccato: " level info
+        counter
+    }
+EOF
+        if [ $gw = 1 ]; then
+            cat <<EOF
+
+    # la rete di casa verso internet: i dispositivi usano la scheda come
+    # gateway (DHCP), lei li fa uscire dal router
+    chain inoltro {
+        type filter hook forward priority filter; policy drop;
+        ct state established,related accept
+        ct state invalid drop
+EOF
+            [ -n "$bloccati" ] && echo '        ether saddr @bloccati counter drop comment "dispositivi senza internet"'
+            [ -n "$porte" ] && cat <<EOF
+        tcp dport { $porte } counter reject with tcp reset comment "porte bloccate"
+        udp dport { $porte } counter drop comment "porte bloccate"
+EOF
+            cat <<EOF
+        iifname "eth0" oifname "eth0" ip saddr $RETE accept
+        counter
+    }
+
+    # verso il router con l'indirizzo della scheda: le risposte tornano
+    # qui e il firewall vede i due versi
+    chain uscita_nat {
+        type nat hook postrouting priority srcnat;
+        oifname "eth0" ip saddr $RETE ip saddr != $IP ip daddr != $RETE masquerade
+    }
+EOF
+        fi
+        echo "}"
+    } > "$t"
+
+    if [ -z "$R" ]; then
+        nft -c -f "$t" 2> "$t.err" || { m=$(head -n 3 "$t.err" | tr '\n' ' '); rm -f "$t" "$t.err"; errore "regole non valide: $m"; }
+        rm -f "$t.err"
+    fi
+    cambia "$tabella" "$t"
+    esegui nft -f "$tabella" || errore "nft non ha caricato le regole"
+
+    if [ $gw = 1 ]; then
+        # niente "redirect" ICMP: direbbero ai dispositivi di andare dritti
+        # al router, saltando il firewall
+        esegui sysctl -q -w net.ipv4.conf.all.send_redirects=0
+        esegui sysctl -q -w net.ipv4.conf.eth0.send_redirects=0
+        esegui sysctl -q -w net.ipv4.ip_forward=1
+    else
+        esegui sysctl -q -w net.ipv4.ip_forward=0
+    fi
+
+    # systemd-networkd: con il gateway l'inoltro su eth0 (networkd 259
+    # gestisce l'inoltro per interfaccia e potrebbe rimetterlo a zero), con
+    # il DHCP anche il server
+    rete_cambiata=0
+    if [ $gw = 1 ]; then
+        if si "$(leggi_da "$DIR/pihole.conf" acceso no)"; then dns=$IP; else dns=$ROUTER; fi
+        t=$(mktemp)
+        {
+            cat <<EOF
+# Scritto da /usr/libexec/servizi/applica (firewall.conf): la
+# scheda fa da gateway per la rete di casa.
+[Network]
+IPv4Forwarding=yes
+EOF
+            [ $dhcp = 1 ] && cat <<EOF
+DHCPServer=yes
+
+# gli indirizzi alla rete di casa, con la scheda come gateway
+[DHCPServer]
+PoolOffset=$da
+PoolSize=$((a - da + 1))
+EmitRouter=yes
+EmitDNS=yes
+DNS=$dns
+DefaultLeaseTimeSec=3600
+EOF
+        } > "$t"
+        cambia "$dhcp_lan" "$t" && rete_cambiata=1
+    elif [ -f "$dhcp_lan" ]; then
+        rm -f "$dhcp_lan"
+        rete_cambiata=1
+    fi
+    if [ $dhcp = 1 ]; then
+        # il WiFi della scheda, sulla stessa rete, prenderebbe dal DHCP
+        # della scheda stessa un gateway che e' lei
+        t=$(mktemp)
+        cat > "$t" <<EOF
+# Scritto da /usr/libexec/servizi/applica (firewall.conf).
+[DHCPv4]
+UseGateway=no
+EOF
+        cambia "$dhcp_wifi" "$t" && rete_cambiata=1
+    elif [ -f "$dhcp_wifi" ]; then
+        rm -f "$dhcp_wifi"
+        rete_cambiata=1
+    fi
+    [ $rete_cambiata = 1 ] && esegui networkctl reload
+
+    msg="Acceso: la scheda accetta solo $(echo $servizi | sed 's/ /, /g')"
+    [ $gw = 1 ] && msg="$msg; gateway per $RETE"
+    [ $dhcp = 1 ] && msg="$msg, DHCP da .$da a .$a"
+    stato ok "$msg"
+}
+
+# --- inizio --------------------------------------------------------------
+
+case "$NOME" in
+    fileserver | monitor | pihole | firewall) ;;
+    *) echo "uso: applica fileserver|monitor|pihole|firewall" >&2; exit 2 ;;
+esac
+[ -f "$CONF" ] || errore "manca $CONF"
+
+COPIA=$(mktemp)
+trap 'rm -f "$COPIA"' EXIT
+# se il file cambia mentre si applica (l'applicazione ha salvato di
+# nuovo), si ricomincia: il .path non riparte finche' il servizio gira
+giri=0
+while :; do
+    cp "$CONF" "$COPIA"
+    "applica_$NOME"
+    giri=$((giri + 1))
+    cmp -s "$CONF" "$COPIA" && break
+    [ $giri -lt 5 ] || break
+done

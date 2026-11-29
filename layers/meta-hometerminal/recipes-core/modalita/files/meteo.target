@@ -1,0 +1,6 @@
+# Modalita' "meteo": la dashboard meteo sul display.
+[Unit]
+Description=HomeTerminal: modalita' meteo
+BindsTo=meteo.service
+After=meteo.service
+Conflicts=menu.target giochi.target pc.target

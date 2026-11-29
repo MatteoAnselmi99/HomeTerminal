@@ -1,0 +1,31 @@
+# Pi-hole: statistiche dall'API (con la password: login), blocco,
+# liste, impostazioni
+attendi 800
+foto acceso
+premi pausa5
+attendi 500
+foto sospeso
+contiene /tmp/hometerminal-pihole-finto.log POST /api/dns/blocking {"blocking":false,"timer":300}
+premi riattiva
+attendi 500
+premi liste
+attendi 1500
+foto liste
+contiene /tmp/hometerminal-pihole-finto.log POST /api/action/gravity
+contiene /tmp/hometerminal-pihole-finto.log POST /api/auth
+premi dns
+premi password
+tasto Cancella
+tasto Cancella
+tasto Cancella
+tasto Cancella
+tasto Cancella
+tasto Cancella
+tasto Cancella
+scrivi nuova
+premi mostra
+foto impostazioni
+tasto CtrlS
+contiene /etc/servizi/pihole.conf upstream = 9.9.9.9 149.112.112.112
+contiene /etc/servizi/pihole.conf password = nuova
+tasto Esc

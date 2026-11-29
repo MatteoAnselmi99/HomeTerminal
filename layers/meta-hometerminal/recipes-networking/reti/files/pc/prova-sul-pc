@@ -1,0 +1,21 @@
+#!/bin/bash
+# prova-sul-pc - la prova di reti sul PC: reti-pc (lo
+# stesso codice della finestra, con wpa_supplicant e indirizzo finti e
+# l'orologio finto) preme i tasti di un copione, controlla l'esito di
+# ogni prova e salva uno screenshot per passo. E' il binario ARM della
+# build, lanciato con qemu-arm; Qt disegna in memoria ("offscreen").
+#
+#   ./prova-sul-pc [cartella png]
+#
+# Prima: "bitbake reti". Esce con 0 se tutte le prove sono OK.
+set -e
+QUI=$(cd "$(dirname "$0")" && pwd)
+BUILD_YOCTO=$(cd "$QUI/../../../../../../build" && pwd)
+W=$(ls -d "$BUILD_YOCTO"/tmp/work/*/reti/1.0 | head -n 1)
+Q=$BUILD_YOCTO/tmp/sysroots-components/x86_64/qemu-native/usr/bin/qemu-arm
+FONT=${FONT:-$(ls -d "$BUILD_YOCTO"/tmp/work/all-poky-linux/ttf-roboto/*/sources | head -n 1)}
+USCITA=${1:-$BUILD_YOCTO/reti-pc}
+mkdir -p "$USCITA"
+# le righe "wpa: ..." sono i comandi ricevuti dal supplicant finto
+env -i HOME=/tmp LANG=C.UTF-8 QEMU_LD_PREFIX="$W/recipe-sysroot" \
+    "$Q" -L "$W/recipe-sysroot" "$W/build/reti-pc" "$USCITA" "$FONT"

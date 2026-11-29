@@ -1,0 +1,7 @@
+# servizi: l'esito di applica (da tutti leggibile), le richieste e
+# lo stato del monitor (scrivibili dal gruppo servizi), cio' che applica
+# genera (solo root), la cartella condivisa del file server.
+d /run/servizi 0755 root root -
+d /run/monitor 0775 monitor servizi -
+d /var/lib/servizi 0700 root root -
+d /srv/condivisa 0775 @UTENTE@ @UTENTE@ -

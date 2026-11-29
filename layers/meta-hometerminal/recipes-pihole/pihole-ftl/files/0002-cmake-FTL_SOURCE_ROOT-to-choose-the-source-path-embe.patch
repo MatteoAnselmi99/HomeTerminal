@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: meta-hometerminal <meta-hometerminal@localhost>
+Date: Sun, 25 Oct 2026 22:10:00 +0100
+Subject: [PATCH] cmake: FTL_SOURCE_ROOT to choose the source path embedded in
+ the binary
+
+The source root used to shorten file names in crash backtraces is the
+build directory, so the binary carries the path of the build machine.
+A cache variable lets a cross build use the path the compiler already
+maps the sources to (-ffile-prefix-map), so the names still get
+shortened and the binary has no build path.
+
+Upstream-Status: Pending
+---
+ src/CMakeLists.txt | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 1a9ad2e..1b53566 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -524,7 +524,8 @@ endif()
+ 
+ # Embed the source root so crash backtraces can show project-relative paths
+ # (e.g. "src/args.c" instead of "/home/user/FTL/src/args.c").
+-target_compile_definitions(core PRIVATE SOURCE_ROOT="${CMAKE_SOURCE_DIR}/")
++set(FTL_SOURCE_ROOT "${CMAKE_SOURCE_DIR}" CACHE PATH "Source root shown in crash backtraces")
++target_compile_definitions(core PRIVATE SOURCE_ROOT="${FTL_SOURCE_ROOT}/")
+ 
+ option(USE_CONNTRACK "Build FTL with dnsmasq conntrack support, if available" ON)
+ 
+-- 
+2.43.0
+

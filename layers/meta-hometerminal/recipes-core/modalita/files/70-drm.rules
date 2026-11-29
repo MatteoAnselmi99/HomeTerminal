@@ -1,0 +1,9 @@
+# /dev/dri/card0 e /dev/fb0 diventano unita' di systemd
+# (dev-dri-card0.device, dev-fb0.device), attive solo quando udev ha
+# finito con il dispositivo, permessi compresi (gruppo video,
+# 50-udev-default.rules). All'avvio, con udev ancora indietro, i nodi
+# erano di root e il menu (utente utente) non riusciva ad aprirli.
+#   card0   la scheda video DRM: i giochi e Weston
+#   fb0     il framebuffer (fbdev di tilcdc): menu e meteo in Qt (linuxfb)
+SUBSYSTEM=="drm", KERNEL=="card[0-9]*", TAG+="systemd"
+SUBSYSTEM=="graphics", KERNEL=="fb[0-9]*", TAG+="systemd"

@@ -1,0 +1,33 @@
+# La dashboard meteo sul display (meteo, Qt6).
+[Unit]
+Description=HomeTerminal: dashboard meteo sul display
+After=splash.service systemd-user-sessions.service network.target
+After=getty@tty1.service pc-grafica.service
+# il framebuffer con i permessi gia' dati da udev (70-drm.rules):
+# all'avvio udev e' indietro e /dev/fb0 e' ancora solo di root. Qt
+# disegna su /dev/fb0 (linuxfb), non su DRM: la scheda video resta
+# libera per i giochi e per Weston.
+Requires=dev-fb0.device
+After=dev-fb0.device
+# fermare il target (Conflicts= di un'altra modalita', "modalita <nome>")
+# ferma anche il programma: BindsTo= del target agisce solo nell'altro
+# verso, e il programma restava acceso con la scheda video in mano
+PartOf=meteo.target
+# un programma del display alla volta: chi esce rilascia la scheda video
+# prima che parta questo (un ordine qualsiasi fra due unita' mette lo
+# stop prima dello start; sempre nello stesso verso, per non fare cicli)
+After=menu.service
+
+[Service]
+Type=simple
+User=@UTENTE@
+WorkingDirectory=~
+ExecStart=/usr/bin/meteo
+TTYPath=/dev/tty1
+TTYReset=yes
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+# Esc: uscita 10, "torna al menu"
+SuccessExitStatus=10
+ExecStopPost=+@LIBEXEC@/dopo meteo

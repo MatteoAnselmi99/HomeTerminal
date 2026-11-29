@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+# crea-icone - le icone della scrivania della modalita' PC (Weston), nello
+# stile delle icone del menu: le stesse funzioni di disegno di
+# recipes-meteo/meteo/files/risorse/crea-risorse (sfumature,
+# riflesso, contorno, ombra), disegnate a 512 px e ridotte.
+#
+# Si lancia sul PC di build (serve Pillow), da questa cartella:
+#   ./crea-icone
+# e i PNG si mettono nella recipe insieme allo script. Tutto e' disegnato
+# qui, niente immagini prese altrove.
+#
+# Produce <nome>-64.png per le icone sullo sfondo ([desktop-launcher] di
+# weston.ini) e terminale-24.png per il pannello ([launcher]).
+
+import importlib.machinery
+import importlib.util
+import math
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+QUI = Path(__file__).resolve().parent
+RISORSE = QUI.parents[3] / "recipes-meteo/meteo/files/risorse/crea-risorse"
+_l = importlib.machinery.SourceFileLoader("crea_risorse", str(RISORSE))
+_s = importlib.util.spec_from_loader("crea_risorse", _l)
+cr = importlib.util.module_from_spec(_s)
+_l.exec_module(cr)
+L, tela, riempi, lucido, contorno, ombra = cr.L, cr.tela, cr.riempi, cr.lucido, cr.contorno, cr.ombra
+
+
+def forma(disegna, sfoca=1.5):
+    m = Image.new("L", (L, L), 0)
+    disegna(ImageDraw.Draw(m))
+    return m.filter(ImageFilter.GaussianBlur(sfoca))
+
+
+def strato(img, m, alto, basso, bordo=None, luce=180):
+    img = Image.alpha_composite(img, riempi(m, alto, basso))
+    if bordo:
+        img = Image.alpha_composite(img, contorno(m, bordo, 8, 180))
+    if luce:
+        img = Image.alpha_composite(img, lucido(m, luce, 0.45))
+    return img
+
+
+def cartella():
+    """File (ranger): una cartella gialla con un foglio dentro."""
+    img = tela()
+    dietro = forma(lambda d: (d.rounded_rectangle((50, 120, 462, 420), radius=30, fill=255),
+                              d.rounded_rectangle((50, 90, 230, 160), radius=24, fill=255)))
+    img = Image.alpha_composite(img, ombra(dietro, 16, 90, 16))
+    img = strato(img, dietro, (255, 205, 90), (220, 140, 20), (150, 90, 10), 0)
+    foglio = forma(lambda d: d.rounded_rectangle((95, 135, 417, 300), radius=12, fill=255))
+    img = strato(img, foglio, (255, 255, 255), (220, 228, 240), None, 0)
+    davanti = forma(lambda d: d.rounded_rectangle((40, 190, 472, 430), radius=30, fill=255))
+    return strato(img, davanti, (255, 225, 120), (235, 160, 30), (160, 100, 10), 200)
+
+
+def documento():
+    """Editor (nvim): un foglio con le righe e una matita."""
+    img = tela()
+    foglio = forma(lambda d: d.polygon([(110, 50), (330, 50), (410, 130), (410, 460), (110, 460)],
+                                       fill=255))
+    img = Image.alpha_composite(img, ombra(foglio, 14, 90, 16))
+    img = strato(img, foglio, (255, 255, 255), (210, 222, 238), (110, 130, 160), 160)
+    piega = forma(lambda d: d.polygon([(330, 50), (410, 130), (330, 130)], fill=255), 1)
+    img = strato(img, piega, (200, 212, 230), (160, 175, 200), None, 0)
+    righe = forma(lambda d: [d.rounded_rectangle((150, y, 370 if i % 3 else 300, y + 18),
+                                                 radius=8, fill=255)
+                             for i, y in enumerate(range(170, 420, 48))], 1)
+    img = strato(img, righe, (90, 120, 170), (60, 90, 140), None, 0)
+    matita = Image.new("L", (L, L), 0)
+    d = ImageDraw.Draw(matita)
+    d.polygon([(250, 420), (430, 240), (470, 280), (290, 460)], fill=255)
+    matita = matita.filter(ImageFilter.GaussianBlur(1.5))
+    img = Image.alpha_composite(img, ombra(matita, 10, 70, 10))
+    img = strato(img, matita, (120, 220, 140), (30, 150, 70), (20, 90, 40), 150)
+    punta = forma(lambda d: d.polygon([(250, 420), (290, 460), (230, 478)], fill=255), 1)
+    return strato(img, punta, (255, 230, 180), (200, 150, 90), None, 0)
+
+
+def sistema():
+    """Sistema (htop): un riquadro scuro con le barre dell'uso."""
+    img = tela()
+    fondo = forma(lambda d: d.rounded_rectangle((50, 70, 462, 442), radius=48, fill=255))
+    img = Image.alpha_composite(img, ombra(fondo, 16, 90, 16))
+    img = strato(img, fondo, (60, 75, 100), (15, 22, 35), (140, 165, 200), 0)
+    for i, (h, alto, basso) in enumerate([(150, (140, 255, 170), (30, 170, 80)),
+                                           (230, (140, 255, 170), (30, 170, 80)),
+                                           (110, (255, 230, 120), (220, 160, 20)),
+                                           (280, (255, 150, 140), (210, 50, 40))]):
+        x = 105 + i * 82
+        barra = forma(lambda d: d.rounded_rectangle((x, 400 - h, x + 56, 400), radius=12,
+                                                    fill=255), 1)
+        img = strato(img, barra, alto, basso, None, 150)
+    return Image.alpha_composite(img, lucido(fondo, 140, 0.4))
+
+
+def wifi():
+    """Reti WiFi: gli archi del segnale in una bolla azzurra."""
+    img = tela()
+    bolla = forma(lambda d: d.ellipse((40, 40, 472, 472), fill=255))
+    img = Image.alpha_composite(img, ombra(bolla, 16, 90, 16))
+    img = strato(img, bolla, (120, 200, 255), (10, 90, 200), (20, 70, 160), 0)
+    archi = Image.new("L", (L, L), 0)
+    d = ImageDraw.Draw(archi)
+    cx, cy = 256, 370
+    for r in (70, 140, 210):
+        d.arc((cx - r, cy - r, cx + r, cy + r), 225, 315, fill=255, width=40)
+    d.ellipse((cx - 30, cy - 30, cx + 30, cy + 30), fill=255)
+    archi = archi.filter(ImageFilter.GaussianBlur(1.5))
+    img = strato(img, archi, (255, 255, 255), (215, 235, 255), None, 0)
+    return Image.alpha_composite(img, lucido(bolla, 200, 0.45))
+
+
+def casa():
+    """Menu: una casa (torna al menu delle modalita')."""
+    img = tela()
+    tetto = forma(lambda d: d.polygon([(256, 50), (480, 250), (32, 250)], fill=255))
+    muro = forma(lambda d: d.rounded_rectangle((95, 220, 417, 460), radius=20, fill=255))
+    tutta = Image.new("L", (L, L), 0)
+    tutta.paste(255, mask=tetto)
+    tutta.paste(255, mask=muro)
+    img = Image.alpha_composite(img, ombra(tutta, 16, 90, 16))
+    img = strato(img, muro, (250, 250, 255), (200, 212, 230), (110, 130, 160), 150)
+    img = strato(img, tetto, (255, 140, 110), (200, 50, 40), (130, 30, 20), 170)
+    porta = forma(lambda d: d.rounded_rectangle((215, 310, 297, 460), radius=14, fill=255), 1)
+    img = strato(img, porta, (90, 170, 255), (20, 80, 190), None, 120)
+    finestra = forma(lambda d: d.rounded_rectangle((330, 290, 390, 350), radius=8, fill=255), 1)
+    return strato(img, finestra, (255, 240, 160), (240, 190, 40), None, 0)
+
+
+def meteo():
+    """Meteo (meteo-imposta): sole e nuvola del menu, con un
+    riquadro di caselle segnate in basso a destra (le impostazioni)."""
+    img = cr.icona("sole-nuvola").resize((400, 400), Image.LANCZOS)
+    base = tela()
+    base.alpha_composite(img, (0, 0))
+    foglio = forma(lambda d: d.rounded_rectangle((262, 262, 492, 492), radius=36, fill=255))
+    base = Image.alpha_composite(base, ombra(foglio, 10, 90, 12))
+    base = strato(base, foglio, (255, 255, 255), (214, 226, 242), (110, 130, 160), 150)
+    for i, y in enumerate((300, 362, 424)):
+        casella = forma(lambda d: d.rounded_rectangle((290, y, 330, y + 40), radius=9, fill=255), 1)
+        base = strato(base, casella, (60, 170, 255), (10, 100, 210), None, 0)
+        riga = forma(lambda d: d.rounded_rectangle((348, y + 12, 462 if i != 1 else 430, y + 28),
+                                                   radius=8, fill=255), 1)
+        base = strato(base, riga, (120, 140, 170), (90, 110, 140), None, 0)
+        segno = Image.new("L", (L, L), 0)
+        ImageDraw.Draw(segno).line([(298, y + 21), (308, y + 31), (323, y + 10)], fill=255, width=8,
+                                   joint="curve")
+        base = strato(base, segno.filter(ImageFilter.GaussianBlur(1)), (255, 255, 255),
+                      (255, 255, 255), None, 0)
+    return base
+
+
+def fileserver():
+    """File server: un server con due dischi e la cartella condivisa davanti."""
+    img = tela()
+    corpo = forma(lambda d: d.rounded_rectangle((70, 40, 380, 440), radius=40, fill=255))
+    img = Image.alpha_composite(img, ombra(corpo, 16, 90, 16))
+    img = strato(img, corpo, (90, 110, 140), (35, 45, 65), (150, 170, 200), 0)
+    for y in (95, 205):
+        cassetto = forma(lambda d: d.rounded_rectangle((105, y, 345, y + 80), radius=14, fill=255), 1)
+        img = strato(img, cassetto, (60, 75, 100), (25, 32, 48), None, 0)
+        led = forma(lambda d: d.ellipse((295, y + 28, 319, y + 52), fill=255), 1)
+        img = strato(img, led, (150, 255, 170), (30, 190, 80), None, 0)
+    img = Image.alpha_composite(img, lucido(corpo, 120, 0.4))
+    dietro = forma(lambda d: (d.rounded_rectangle((230, 270, 482, 470), radius=22, fill=255),
+                              d.rounded_rectangle((230, 245, 340, 290), radius=16, fill=255)))
+    img = Image.alpha_composite(img, ombra(dietro, 10, 100, 12))
+    img = strato(img, dietro, (255, 205, 90), (220, 140, 20), (150, 90, 10), 0)
+    davanti = forma(lambda d: d.rounded_rectangle((222, 300, 490, 476), radius=22, fill=255))
+    return strato(img, davanti, (255, 225, 120), (235, 160, 30), (160, 100, 10), 200)
+
+
+def radar():
+    """Monitor di rete: un radar con i dispositivi trovati."""
+    img = tela()
+    disco = forma(lambda d: d.ellipse((36, 36, 476, 476), fill=255))
+    img = Image.alpha_composite(img, ombra(disco, 16, 90, 16))
+    img = strato(img, disco, (20, 70, 60), (5, 30, 30), (60, 200, 150), 0)
+    cerchi = Image.new("L", (L, L), 0)
+    d = ImageDraw.Draw(cerchi)
+    for r in (70, 140, 205):
+        d.ellipse((256 - r, 256 - r, 256 + r, 256 + r), outline=255, width=8)
+    d.line([(256, 50), (256, 462)], fill=255, width=6)
+    d.line([(50, 256), (462, 256)], fill=255, width=6)
+    img = Image.alpha_composite(img, cr.colorato(cerchi.filter(ImageFilter.GaussianBlur(1)).point(lambda v: v * 110 // 255), (120, 255, 200)))
+    fascio = Image.new("L", (L, L), 0)
+    ImageDraw.Draw(fascio).pieslice((46, 46, 466, 466), 270, 330, fill=170)
+    img = Image.alpha_composite(img, cr.colorato(fascio.filter(ImageFilter.GaussianBlur(10)), (120, 255, 190)))
+    for x, y, r in ((330, 150, 24), (180, 330, 20), (370, 300, 18)):
+        punto = forma(lambda d: d.ellipse((x - r, y - r, x + r, y + r), fill=255), 1)
+        img = Image.alpha_composite(img, cr.colorato(punto.filter(ImageFilter.GaussianBlur(10)), (180, 255, 210)))
+        img = strato(img, punto, (230, 255, 240), (80, 230, 150), None, 0)
+    return Image.alpha_composite(img, lucido(disco, 160, 0.45))
+
+
+def pihole():
+    """Pi-hole: il cartello della pubblicita' (AD) con il divieto sopra."""
+    img = tela()
+    cartello = forma(lambda d: d.rounded_rectangle((70, 120, 442, 392), radius=40, fill=255))
+    img = Image.alpha_composite(img, ombra(cartello, 14, 90, 14))
+    img = strato(img, cartello, (250, 250, 255), (205, 215, 232), (110, 130, 160), 150)
+    font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 190)
+    scritta = Image.new("L", (L, L), 0)
+    ImageDraw.Draw(scritta).text((256, 262), "AD", font=font, fill=255, anchor="mm")
+    img = strato(img, scritta.filter(ImageFilter.GaussianBlur(1)), (120, 130, 150), (80, 90, 110), None, 0)
+    anello = Image.new("L", (L, L), 0)
+    d = ImageDraw.Draw(anello)
+    d.ellipse((40, 40, 472, 472), outline=255, width=56)
+    d.line([(118, 394), (394, 118)], fill=255, width=56)
+    anello = anello.filter(ImageFilter.GaussianBlur(1.5))
+    img = Image.alpha_composite(img, ombra(anello, 10, 80, 10))
+    img = strato(img, anello, (255, 110, 100), (200, 30, 30), (120, 10, 10), 170)
+    return img
+
+
+def firewall():
+    """Firewall: un muro di mattoni con lo scudo davanti."""
+    img = tela()
+    muro = forma(lambda d: d.rounded_rectangle((40, 90, 472, 430), radius=30, fill=255))
+    img = Image.alpha_composite(img, ombra(muro, 16, 90, 16))
+    img = strato(img, muro, (120, 60, 40), (80, 35, 25), None, 0)
+    mattoni = Image.new("L", (L, L), 0)
+    d = ImageDraw.Draw(mattoni)
+    for i, y in enumerate(range(100, 420, 82)):
+        sfasa = 0 if i % 2 == 0 else -70
+        for x in range(50 + sfasa, 472, 140):
+            x0, x1 = max(x, 50), min(x + 128, 462)
+            if x1 - x0 > 30:
+                d.rounded_rectangle((x0, y, x1, y + 70), radius=10, fill=255)
+    mattoni = Image.composite(mattoni, Image.new("L", (L, L), 0), muro).filter(ImageFilter.GaussianBlur(1))
+    img = strato(img, mattoni, (240, 130, 90), (190, 70, 40), (110, 40, 20), 120)
+    scudo = forma(lambda d: d.polygon([(256, 150), (390, 200), (380, 330), (256, 440), (132, 330), (122, 200)], fill=255))
+    img = Image.alpha_composite(img, ombra(scudo, 12, 110, 14))
+    img = strato(img, scudo, (110, 200, 255), (15, 90, 200), (10, 60, 150), 190)
+    spunta = Image.new("L", (L, L), 0)
+    ImageDraw.Draw(spunta).line([(190, 290), (240, 340), (330, 240)], fill=255, width=34, joint="curve")
+    return strato(img, spunta.filter(ImageFilter.GaussianBlur(1)), (255, 255, 255), (225, 240, 255), None, 0)
+
+
+def foto():
+    """Foto: una cornice bianca con un paesaggio, il sole e i monti."""
+    img = tela()
+    cornice = forma(lambda d: d.rounded_rectangle((50, 90, 462, 422), radius=28, fill=255))
+    img = Image.alpha_composite(img, ombra(cornice, 16, 90, 16))
+    img = strato(img, cornice, (255, 255, 255), (214, 226, 242), (110, 130, 160), 0)
+    cielo = forma(lambda d: d.rounded_rectangle((82, 122, 430, 390), radius=14, fill=255), 1)
+    img = strato(img, cielo, (130, 205, 255), (40, 130, 220), None, 0)
+    sole = forma(lambda d: d.ellipse((316, 152, 384, 220), fill=255), 1)
+    img = strato(img, sole, (255, 244, 150), (255, 190, 40), None, 0)
+    monti = forma(lambda d: d.polygon([(86, 388), (190, 232), (262, 320), (322, 262), (426, 388)],
+                                      fill=255), 1)
+    img = strato(img, monti, (120, 205, 110), (30, 120, 60), None, 0)
+    return Image.alpha_composite(img, lucido(cornice, 180, 0.45))
+
+
+def main():
+    icone = {"terminale": cr.monitor(), "file": cartella(), "editor": documento(),
+             "sistema": sistema(), "reti": wifi(), "meteo": meteo(), "fileserver": fileserver(),
+             "monitor": radar(), "pihole": pihole(), "firewall": firewall(), "foto": foto(),
+             "menu": casa()}
+    for nome, grande in icone.items():
+        cr.riduci(grande, 64).save(QUI / f"{nome}-64.png", optimize=True)
+        print(nome)
+    cr.riduci(icone["terminale"], 24).save(QUI / "terminale-24.png", optimize=True)
+
+
+if __name__ == "__main__":
+    main()

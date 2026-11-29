@@ -1,0 +1,19 @@
+# Monitor: dispositivi, richieste al demone, traffico, impostazioni
+foto dispositivi
+tasto Giu
+premi visti
+contiene /run/monitor/richiesta visti
+premi scansiona
+contiene /run/monitor/richiesta scansiona
+premi scheda-1
+attendi 1200
+foto traffico
+premi scheda-2
+premi interfaccia
+premi intervallo
+foto impostazioni
+tasto CtrlS
+contiene /etc/servizi/monitor.conf interfaccia = wlan0
+contiene /etc/servizi/monitor.conf intervallo = 15
+premi scheda-0
+tasto Esc

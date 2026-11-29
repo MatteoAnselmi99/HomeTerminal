@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+# Rigenera hometerminal-splash.png, l'immagine di psplash: sfondo nero e,
+# al centro, la scritta bianca "HomeTerminal System 1.0".
+# Si lancia sul PC di build, dalla cartella files/ (serve Pillow):
+#   ./crea-splash
+#
+# - 800x480, la risoluzione del Raystar RFF700G, che e' 16:9 fisico con
+#   pixel non quadrati (0,193 x 0,179 mm).
+# - La scritta e' alta TESTO_PX pixel come un carattere normale, ma
+#   viene stretta in larghezza dello stesso rapporto dei pixel, cosi'
+#   sul pannello non appare allargata.
+
+from pathlib import Path
+from PIL import Image, ImageDraw, ImageFont
+
+TESTO = "HomeTerminal System 1.0"
+TESTO_PX = 40                # dimensione del carattere, in pixel
+FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+LARGHEZZA, ALTEZZA = 800, 480
+PIXEL_W_MM, PIXEL_H_MM = 0.193, 0.179
+SOVRA = 4                    # disegno a 4x e riduco: bordi morbidi
+
+qui = Path(__file__).resolve().parent
+base = Image.new("RGBA", (LARGHEZZA, ALTEZZA), (0, 0, 0, 255))
+
+font = ImageFont.truetype(FONT, TESTO_PX * SOVRA)
+misura = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+x0, y0, x1, y1 = misura.textbbox((0, 0), TESTO, font=font)
+strato = Image.new("RGBA", (x1 - x0, y1 - y0), (0, 0, 0, 0))
+ImageDraw.Draw(strato).text((-x0, -y0), TESTO, font=font,
+                            fill=(255, 255, 255, 255))
+
+larg = round(strato.width / SOVRA * PIXEL_H_MM / PIXEL_W_MM)
+alt = round(strato.height / SOVRA)
+strato = strato.resize((larg, alt), Image.LANCZOS)
+
+x = (LARGHEZZA - larg) // 2
+y = (ALTEZZA - alt) // 2
+base.alpha_composite(strato, (x, y))
+base.convert("RGB").save(qui / "hometerminal-splash.png")
+print(f"hometerminal-splash.png: '{TESTO}' {larg}x{alt} px in ({x},{y})")

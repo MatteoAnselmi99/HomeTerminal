@@ -1,0 +1,6 @@
+# getty@tty1 (il login sul display) solo nella modalita' PC
+# (pc.target): non va abilitato. Le regole si leggono in ordine e
+# vince la prima: questa precede "enable getty@.service" di
+# 90-systemd.preset, che altrimenti lo metterebbe in getty.target.wants
+# durante il "preset-all" dell'immagine. La seriale (serial-getty@) resta.
+disable getty@.service

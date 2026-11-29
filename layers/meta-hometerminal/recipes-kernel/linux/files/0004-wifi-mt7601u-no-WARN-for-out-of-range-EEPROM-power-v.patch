@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: meta-hometerminal <meta-hometerminal@localhost>
+Date: Tue, 13 Oct 2026 12:00:00 +0200
+Subject: [PATCH] wifi: mt7601u: no WARN for out-of-range EEPROM power values
+
+Some MT7601U dongles store per-rate TX power values in the EEPROM that
+use more than the 6 bits the driver expects. s6_validate() already
+keeps only the low 6 bits, but WARN_ON() dumps a full stack trace for
+every such value (about 14 at each probe), floods the console and
+taints the kernel. Print a single warning line instead.
+
+Upstream-Status: Inappropriate [local cosmetic change]
+---
+ drivers/net/wireless/mediatek/mt7601u/eeprom.h | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt7601u/eeprom.h b/drivers/net/wireless/mediatek/mt7601u/eeprom.h
+index 4d3fd49..a7e5b4e 100644
+--- a/drivers/net/wireless/mediatek/mt7601u/eeprom.h
++++ b/drivers/net/wireless/mediatek/mt7601u/eeprom.h
+@@ -115,7 +115,9 @@ int mt7601u_eeprom_init(struct mt7601u_dev *dev);
+ 
+ static inline u32 s6_validate(u32 reg)
+ {
+-	WARN_ON(reg & ~GENMASK(5, 0));
++	if (reg & ~GENMASK(5, 0))
++		pr_warn_once("mt7601u: EEPROM power value 0x%x out of range, using the low 6 bits\n",
++			     reg);
+ 	return reg & GENMASK(5, 0);
+ }
+ 
+-- 
+2.43.0

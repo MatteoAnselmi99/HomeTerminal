@@ -1,0 +1,11 @@
+
+### Shell pronta per HomeTerminal. ###
+
+Le immagini:
+    hometerminal-flasher   microSD che scrive hometerminal-image nella eMMC
+                           (rifa' anche hometerminal-image): si costruisce questa
+    hometerminal-image     la microSD che parte da sola, senza installare
+
+    bitbake hometerminal-flasher
+
+Il risultato e' in deploy-ti/images/beaglebone-hometerminal/.

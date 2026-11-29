@@ -1,0 +1,4 @@
+# HomeTerminal - chi sta nel gruppo "sudo" puo' diventare root con la propria
+# password. Il gruppo esiste gia' in base-passwd; per aggiungere un
+# utente:  useradd -m -G sudo nome && passwd nome
+%sudo ALL=(ALL:ALL) ALL

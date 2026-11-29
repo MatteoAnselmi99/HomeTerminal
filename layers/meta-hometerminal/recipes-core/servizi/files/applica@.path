@@ -1,0 +1,11 @@
+# Guarda /etc/servizi/%i.conf: quando l'applicazione lo salva
+# (scritto accanto e rinominato), parte applica@%i.service.
+[Unit]
+Description=HomeTerminal: guarda la configurazione %i
+
+[Path]
+PathChanged=/etc/servizi/%i.conf
+Unit=applica@%i.service
+
+[Install]
+WantedBy=paths.target

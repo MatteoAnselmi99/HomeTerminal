@@ -1,0 +1,70 @@
+#!/bin/sh
+# HomeTerminal - schermata di avvio sul display: psplash per almeno @DURATA@
+# secondi e finche' il display non e' pronto per il menu, poi il menu (o
+# il login su tty1).
+#
+# Lo lancia splash.service all'inizio del boot. getty@tty1 e'
+# ordinato dopo il servizio, quindi il login compare solo quando questo
+# script e' finito.
+
+DURATA=@DURATA@         # secondi minimi di schermata
+ATTESA_FB=10            # secondi massimi ad aspettare il driver video
+ATTESA_UDEV=60          # secondi massimi ad aspettare /dev/fb0 da udev
+
+# 1. Il framebuffer. Senza display collegato DRM non lo crea: si
+#    rinuncia e il login arriva con ATTESA_FB secondi di ritardo, solo su
+#    tty1 (seriale e SSH non aspettano).
+n=0
+while [ ! -e /dev/fb0 ] && [ "$n" -lt $((ATTESA_FB * 10)) ]; do
+    sleep 0.1
+    n=$((n + 1))
+done
+if [ ! -e /dev/fb0 ]; then
+    echo "nessun /dev/fb0 dopo ${ATTESA_FB} s: niente schermata"
+    exit 0
+fi
+
+# 2. psplash disegna su "il primo terminale virtuale libero" (VT_OPENQRY),
+#    e a inizio boot quello e' tty1, che nessuno ha ancora aperto: poi
+#    getty@tty1 lo resetterebbe in modo testo e il login comparirebbe
+#    sopra l'immagine. Tenendo tty1 aperto mentre psplash parte, psplash
+#    prende tty2. L'apertura la fa un processo figlio (sleep), non questo
+#    script: lo script e' capo della sessione del servizio, e aprendo una
+#    tty ne diventerebbe il terminale di controllo.
+#    Nascosto anche il cursore di tty1, nel caso la console di testo
+#    avesse gia' preso lo schermo: lo rimette visibile il reset di getty.
+( printf '\033[?25l' > /dev/tty1 ) 2>/dev/null
+sleep 30 < /dev/tty1 &
+tiene_tty1=$!
+
+/usr/bin/psplash &
+psplash_pid=$!
+
+# pronto quando ha creato la sua fifo (massimo 5 s)
+n=0
+while [ ! -p /run/psplash_fifo ] && [ "$n" -lt 50 ]; do
+    sleep 0.1
+    n=$((n + 1))
+done
+kill "$tiene_tty1" 2>/dev/null
+
+# 3. La schermata resta almeno DURATA secondi, e poi finche' udev non ha
+#    preparato /dev/fb0 (permessi e tag systemd): e' la condizione di
+#    dev-fb0.device, che menu e meteo (Qt su linuxfb) aspettano. Senza,
+#    dopo i 5 s lo schermo restava nero fino al menu, anche 20 s con udev
+#    occupato da moduli e firmware (il 2026-10-24, primo avvio: psplash
+#    finito a 12 s, menu a 35 s). udevadm wait aspetta l'evento, non
+#    interroga a ripetizione.
+sleep "$DURATA"
+udevadm wait --timeout="$ATTESA_UDEV" /dev/fb0 2>/dev/null
+
+# 4. Chiusura: psplash rimette tty2 in modo testo e torna su tty1.
+/usr/bin/psplash-write QUIT
+n=0
+while kill -0 "$psplash_pid" 2>/dev/null && [ "$n" -lt 30 ]; do
+    sleep 0.1
+    n=$((n + 1))
+done
+kill "$psplash_pid" 2>/dev/null
+wait 2>/dev/null
+exit 0

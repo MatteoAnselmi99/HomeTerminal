@@ -1,0 +1,528 @@
+#!/bin/bash
+# wifi - sceglie e configura la rete WiFi della chiavetta (wlan0).
+#
+# Cerca le reti, le elenca, ne fa scegliere una, chiede la password e
+# prova a collegarsi. Se l'associazione riesce e il DHCP da' un
+# indirizzo, la rete viene salvata in
+# /etc/wpa_supplicant/wpa_supplicant-wlan0.conf e resta dopo il riavvio
+# (con la precedenza sulle altre reti salvate); altrimenti non si salva
+# niente e si torna alla rete di prima.
+#
+# Parla con il wpa_supplicant gia' in esecuzione (wpa_supplicant@wlan0,
+# che parte quando si inserisce la chiavetta) attraverso wpa_cli. Serve
+# root: lanciato da utente si rilancia da solo con sudo.
+#
+# Per le reti WPA/WPA2 non si salva la password in chiaro ma il PSK che
+# se ne ricava (wpa_passphrase, come per il file di partenza in crypto/wifi). Le
+# reti solo WPA3 fanno eccezione: SAE vuole la password vera. Le reti
+# aziendali (802.1X) e WEP non sono gestite.
+#
+# Uso:  ~/wifi
+
+IFACE=wlan0
+CTRL=/run/wpa_supplicant
+CONF=/etc/wpa_supplicant/wpa_supplicant-$IFACE.conf
+SERVIZIO=wpa_supplicant@$IFACE.service
+WPA_CLI=/usr/sbin/wpa_cli
+WPA_PASSPHRASE=/usr/sbin/wpa_passphrase
+IP=/usr/sbin/ip
+
+ATTESA_SCAN=10      # secondi massimi per la ricerca delle reti
+ATTESA_ASSOC=30     # ... per associarsi alla rete scelta
+ATTESA_DHCP=20      # ... per avere un indirizzo
+
+R=""                # ultima risposta di wpa_supplicant
+NID_PROVA=""        # rete in prova: da sistemare se si esce a meta'
+NUOVA_PROVA=0       # 1 se la rete in prova e' stata aggiunta ora
+
+errore() {
+    echo "Errore: $*" >&2
+    exit 1
+}
+
+# Un comando a wpa_supplicant; la risposta in $R. Mai dentro $(...):
+# errore() uscirebbe solo dalla sottoshell. Nei messaggi d'errore solo
+# comando e numero di rete, mai i valori (potrebbero essere chiavi).
+wpa() {
+    R=$("$WPA_CLI" -p "$CTRL" -i "$IFACE" "$@" 2>&1) ||
+        errore "wpa_cli $1 ${2:-}: $R"
+    [[ $R == "Failed to connect"* ]] && errore "wpa_supplicant non risponde: $R"
+    return 0
+}
+
+wpa_ok() {
+    wpa "$@"
+    [[ $R == OK ]] || errore "wpa_cli $1 ${2:-}: $R"
+}
+
+# Se si esce durante una prova (Ctrl-C, errore): via la rete aggiunta,
+# riaccese le altre (select_network le spegne), e si torna a quella di
+# prima.
+ripristina() {
+    [[ -n $NID_PROVA ]] || return 0
+    if [[ $NUOVA_PROVA == 1 ]]; then
+        "$WPA_CLI" -p "$CTRL" -i "$IFACE" remove_network "$NID_PROVA" >/dev/null 2>&1
+    fi
+    "$WPA_CLI" -p "$CTRL" -i "$IFACE" enable_network all >/dev/null 2>&1
+    "$WPA_CLI" -p "$CTRL" -i "$IFACE" reassociate >/dev/null 2>&1
+    NID_PROVA=""
+    NUOVA_PROVA=0
+}
+trap ripristina EXIT
+trap 'echo; echo "Interrotto."; exit 130' INT TERM
+
+si_no() {   # $1 domanda, $2 risposta predefinita (s/n)
+    local r suff="[s/N]"
+    [[ $2 == s ]] && suff="[S/n]"
+    read -r -p "$1 $suff " r || exit 0
+    r=${r,,}
+    [[ -z $r ]] && r=$2
+    [[ $r == s || $r == si || $r == sì || $r == y ]]
+}
+
+# --- SSID -------------------------------------------------------------
+# Dentro lo script un SSID e' sempre l'esadecimale dei suoi byte: e'
+# quello che set_network accetta senza problemi di virgolette, spazi o
+# caratteri strani.
+
+# Come lo stampa wpa_cli (\xNN, \", \\, \n...) -> esadecimale.
+# L'uscita di wpa_cli e' tutta ASCII: i byte non stampabili arrivano
+# gia' come \xNN.
+ssid_hex() {
+    local LC_ALL=C
+    local s=$1 out="" i=0 c n
+    while (( i < ${#s} )); do
+        c=${s:i:1}
+        if [[ $c == '\' ]] && (( i + 1 < ${#s} )); then
+            n=${s:i+1:1}
+            case $n in
+                x)  if [[ ${s:i+2:2} =~ ^[0-9a-fA-F]{2}$ ]]; then
+                        out+=${s:i+2:2}; (( i += 4 )); continue
+                    fi ;;
+                '\') out+=5c; (( i += 2 )); continue ;;
+                '"') out+=22; (( i += 2 )); continue ;;
+                e)  out+=1b; (( i += 2 )); continue ;;
+                n)  out+=0a; (( i += 2 )); continue ;;
+                r)  out+=0d; (( i += 2 )); continue ;;
+                t)  out+=09; (( i += 2 )); continue ;;
+            esac
+        fi
+        out+=$(printf '%02x' "'$c")
+        (( i += 1 ))
+    done
+    echo "${out,,}"
+}
+
+# Esadecimale -> testo da mostrare (i caratteri di controllo come "?").
+ssid_testo() {
+    local hex=$1 out="" i b
+    for (( i = 0; i < ${#hex}; i += 2 )); do
+        b=${hex:i:2}
+        if (( 16#$b < 32 || 16#$b == 127 )); then out+='?'; else out+="\\x$b"; fi
+    done
+    printf '%b' "$out"
+}
+
+# --- Stato ------------------------------------------------------------
+
+indirizzo_ip() {
+    "$IP" -4 -o addr show dev "$IFACE" 2>/dev/null |
+        sed -n 's/.* inet \([0-9.]*\)\/.*/\1/p' | head -n 1
+}
+
+stato() {   # -> WPA_STATE, CUR_ID, CUR_HEX
+    local riga
+    wpa status
+    WPA_STATE="" CUR_ID="" CUR_HEX=""
+    while IFS= read -r riga; do
+        case $riga in
+            wpa_state=*) WPA_STATE=${riga#*=} ;;
+            id=*)        CUR_ID=${riga#*=} ;;
+            ssid=*)      CUR_HEX=$(ssid_hex "${riga#*=}") ;;
+        esac
+    done <<< "$R"
+}
+
+reti_salvate() {   # -> SAL_ID, SAL_HEX, SAL_FLAGS
+    local id ssid bssid fl
+    wpa list_networks
+    SAL_ID=() SAL_HEX=() SAL_FLAGS=()
+    while IFS=$'\t' read -r id ssid bssid fl; do
+        [[ $id =~ ^[0-9]+$ ]] || continue          # intestazione
+        SAL_ID+=("$id")
+        SAL_HEX+=("$(ssid_hex "$ssid")")
+        SAL_FLAGS+=("$fl")
+    done <<< "$R"
+}
+
+mostra_stato() {
+    stato
+    if [[ $WPA_STATE == COMPLETED ]]; then
+        local ip
+        ip=$(indirizzo_ip)
+        echo "Collegato a: $(ssid_testo "$CUR_HEX")  (${ip:-nessun indirizzo})"
+    else
+        echo "Non collegato ($WPA_STATE)."
+    fi
+}
+
+# --- Ricerca ----------------------------------------------------------
+
+sicurezza() {   # flag di scan_results -> tipo di rete
+    local f=$1 b
+    if [[ $f == *EAP* ]]; then
+        echo aziendale
+    elif [[ $f == *PSK* ]]; then
+        b=WPA
+        [[ $f == *WPA2-PSK* || $f == *RSN-PSK* ]] && b=WPA2
+        [[ $f == *SAE* ]] && b+=/WPA3
+        echo "$b"
+    elif [[ $f == *SAE* ]]; then
+        echo WPA3
+    elif [[ $f == *WEP* ]]; then
+        echo WEP
+    else
+        echo aperta
+    fi
+}
+
+# scan_results -> RETI_HEX, RETI_SEG (dBm), RETI_FREQ, RETI_SIC, dalla
+# piu' forte. Una rete con piu' antenne (stesso SSID) compare una volta
+# sola, con il segnale migliore. Le reti nascoste si saltano ("n").
+leggi_risultati() {
+    local -A seg freq flag
+    local bssid f s fl ssid hex
+    wpa scan_results
+    while IFS=$'\t' read -r bssid f s fl ssid; do
+        [[ $f =~ ^[0-9]+$ && $s =~ ^-?[0-9]+$ && -n $ssid ]] || continue
+        hex=$(ssid_hex "$ssid")
+        [[ $hex =~ ^(00)+$ ]] && continue
+        if [[ -z ${seg[$hex]:-} ]] || (( s > ${seg[$hex]} )); then
+            seg[$hex]=$s
+            freq[$hex]=$f
+        fi
+        flag[$hex]+=$fl
+    done <<< "$R"
+    RETI_HEX=() RETI_SEG=() RETI_FREQ=() RETI_SIC=()
+    while read -r s hex; do
+        RETI_HEX+=("$hex")
+        RETI_SEG+=("$s")
+        RETI_FREQ+=("${freq[$hex]}")
+        RETI_SIC+=("$(sicurezza "${flag[$hex]}")")
+    done < <(for hex in "${!seg[@]}"; do echo "${seg[$hex]} $hex"; done | sort -rn)
+}
+
+cerca() {
+    local t
+    wpa scan        # OK, oppure FAIL-BUSY se una ricerca e' gia' in corso
+    printf 'Cerco le reti'
+    for (( t = 0; t < ATTESA_SCAN; t++ )); do
+        sleep 1
+        printf '.'
+        leggi_risultati
+        (( t >= 3 && ${#RETI_HEX[@]} > 0 )) && break
+    done
+    echo
+}
+
+barre() {   # dBm -> "###  75%"
+    local q=$(( 2 * ($1 + 100) )) n
+    (( q < 0 )) && q=0
+    (( q > 100 )) && q=100
+    n=$(( (q + 24) / 25 ))
+    printf '%-4s %3d%%' "$(printf '%*s' "$n" '' | tr ' ' '#')" "$q"
+}
+
+banda() {
+    if (( $1 < 3000 )); then echo "2,4 GHz"
+    elif (( $1 < 5925 )); then echo "5 GHz"
+    else echo "6 GHz"
+    fi
+}
+
+mostra_elenco() {
+    local i segno
+    if (( ${#RETI_HEX[@]} == 0 )); then
+        echo "Nessuna rete trovata."
+        return
+    fi
+    echo
+    printf '  %3s  %-9s  %-9s  %-7s  %s\n' "#" "Segnale" "Sicurezza" "Banda" "Rete"
+    for i in "${!RETI_HEX[@]}"; do
+        segno=" "
+        [[ $WPA_STATE == COMPLETED && ${RETI_HEX[i]} == "$CUR_HEX" ]] && segno="*"
+        printf '%s %3d  %-9s  %-9s  %-7s  %s\n' "$segno" $(( i + 1 )) \
+            "$(barre "${RETI_SEG[i]}")" "${RETI_SIC[i]}" \
+            "$(banda "${RETI_FREQ[i]}")" "$(ssid_testo "${RETI_HEX[i]}")"
+    done
+    [[ $WPA_STATE == COMPLETED ]] && echo "  (* = la rete a cui sei collegato)"
+}
+
+# --- Collegamento -----------------------------------------------------
+
+chiedi_password() {   # $1 sicurezza -> PW; 1 se annullato
+    local LC_ALL=C
+    while true; do
+        read -rs -p "Password (Invio per annullare): " PW || exit 0
+        echo
+        [[ -z $PW ]] && return 1
+        [[ $1 == WPA3 ]] && return 0
+        [[ $PW =~ ^[0-9a-fA-F]{64}$ ]] && return 0          # PSK gia' pronto
+        if (( ${#PW} >= 8 && ${#PW} <= 63 )) && [[ $PW =~ ^[[:print:]]+$ ]]; then
+            return 0
+        fi
+        echo "La password WPA va da 8 a 63 caratteri, senza lettere accentate."
+    done
+}
+
+calcola_psk() {   # $1 SSID in esadecimale, PW -> PSK in esadecimale
+    local ssid
+    if [[ $PW =~ ^[0-9a-fA-F]{64}$ ]]; then
+        echo "${PW,,}"
+        return
+    fi
+    ssid=$(printf '%b' "$(sed 's/../\\x&/g' <<< "$1")")
+    # La password passa sullo stdin, non sulla riga di comando (che
+    # chiunque vede in ps). Del risultato si tiene solo psk=, non la
+    # riga #psk= di commento che la ripete in chiaro.
+    printf '%s\n' "$PW" | "$WPA_PASSPHRASE" "$ssid" 2>/dev/null |
+        sed -n 's/^[[:space:]]*psk=\([0-9a-f]\{64\}\)$/\1/p'
+}
+
+nuova_rete() {   # $1 SSID esadecimale, $2 sicurezza, $3 nascosta (0/1), PW -> NID
+    local psk
+    wpa add_network
+    [[ $R =~ ^[0-9]+$ ]] || errore "add_network: $R"
+    NID=$R
+    NID_PROVA=$NID
+    NUOVA_PROVA=1
+    wpa_ok set_network "$NID" ssid "$1"
+    case $2 in
+        aperta)
+            wpa_ok set_network "$NID" key_mgmt NONE ;;
+        WPA3)
+            wpa_ok set_network "$NID" key_mgmt SAE
+            wpa_ok set_network "$NID" sae_password "\"$PW\""
+            wpa_ok set_network "$NID" ieee80211w 2 ;;
+        *)  # WPA, WPA2, WPA2/WPA3: il PSK va bene per tutte
+            psk=$(calcola_psk "$1")
+            [[ $psk =~ ^[0-9a-f]{64}$ ]] || errore "calcolo della chiave non riuscito"
+            wpa_ok set_network "$NID" key_mgmt WPA-PSK
+            wpa_ok set_network "$NID" psk "$psk" ;;
+    esac
+    [[ $3 == 1 ]] && wpa_ok set_network "$NID" scan_ssid 1
+    return 0
+}
+
+# Prova la rete $1: 0 se associata e con un indirizzo (in IP_NUOVO),
+# altrimenti torna alla rete di prima.
+prova() {
+    local nid=$1 t i motivo="la rete non risponde (troppo lontana?)"
+    NID_PROVA=$nid
+    wpa_ok select_network "$nid"
+    printf 'Mi collego'
+    for (( t = 0; t < ATTESA_ASSOC; t++ )); do
+        sleep 1
+        printf '.'
+        stato
+        if [[ $WPA_STATE == COMPLETED && $CUR_ID == "$nid" ]]; then
+            motivo=""
+            break
+        fi
+        reti_salvate
+        for i in "${!SAL_ID[@]}"; do
+            if [[ ${SAL_ID[i]} == "$nid" && ${SAL_FLAGS[i]} == *TEMP-DISABLED* ]]; then
+                motivo="la rete rifiuta la connessione (password sbagliata?)"
+                break 2
+            fi
+        done
+    done
+    if [[ -z $motivo ]]; then
+        printf "\nAssociato, aspetto l'indirizzo dal DHCP"
+        for (( t = 0; t < ATTESA_DHCP; t++ )); do
+            IP_NUOVO=$(indirizzo_ip)
+            if [[ -n $IP_NUOVO ]]; then
+                echo
+                return 0
+            fi
+            sleep 1
+            printf '.'
+        done
+        motivo="nessun indirizzo dal DHCP"
+    fi
+    echo
+    echo "Non riuscito: $motivo."
+    ripristina
+    return 1
+}
+
+# Rete $1 (id) riuscita: via le copie vecchie con lo stesso SSID $2, la
+# precedenza su tutte le altre, riaccese le altre, e su disco.
+salva() {
+    local i max=0
+    reti_salvate
+    for i in "${!SAL_ID[@]}"; do
+        if [[ ${SAL_HEX[i]} == "$2" && ${SAL_ID[i]} != "$1" ]]; then
+            wpa_ok remove_network "${SAL_ID[i]}"
+            continue
+        fi
+        wpa get_network "${SAL_ID[i]}" priority
+        [[ $R =~ ^[0-9]+$ ]] && (( R > max )) && max=$R
+    done
+    wpa_ok set_network "$1" priority $(( max + 1 ))
+    wpa_ok enable_network all
+    wpa_ok save_config
+    chmod 600 "$CONF"      # contiene le chiavi: solo root
+    NID_PROVA=""
+    NUOVA_PROVA=0
+}
+
+fine() {   # $1 SSID esadecimale
+    echo
+    echo "Collegato a $(ssid_testo "$1"), indirizzo $IP_NUOVO."
+    echo "Rete salvata: la chiavetta la usera' anche ai prossimi avvii."
+    echo "Dal PC:  ssh utente@$IP_NUOVO"
+}
+
+collega() {   # $1 SSID esadecimale, $2 sicurezza, $3 nascosta (0/1)
+    local hex=$1 sic=$2 nascosta=$3 nome salvata="" i
+    nome=$(ssid_testo "$hex")
+    case $sic in
+        aziendale)
+            echo "$nome: le reti aziendali (802.1X) non sono gestite da questa utility."
+            return 1 ;;
+        WEP)
+            echo "$nome: le reti WEP (protezione superata) non sono gestite da questa utility."
+            return 1 ;;
+    esac
+    stato
+    reti_salvate
+    for i in "${!SAL_ID[@]}"; do
+        if [[ ${SAL_HEX[i]} == "$hex" ]]; then
+            salvata=${SAL_ID[i]}
+            break
+        fi
+    done
+    if [[ $WPA_STATE == COMPLETED && $CUR_HEX == "$hex" ]]; then
+        si_no "Sei gia' collegato a $nome. Vuoi cambiare la password?" n || return 1
+    elif [[ -n $salvata ]] && si_no "$nome e' gia' salvata: provo con la password salvata?" s; then
+        NUOVA_PROVA=0
+        if prova "$salvata"; then
+            salva "$salvata" "$hex"
+            fine "$hex"
+            return 0
+        fi
+        echo "Con la password salvata non va: inseriscine una nuova."
+    fi
+    PW=""
+    if [[ $sic != aperta ]]; then
+        chiedi_password "$sic" || return 1
+    fi
+    nuova_rete "$hex" "$sic" "$nascosta"
+    PW=""
+    prova "$NID" || return 1
+    salva "$NID" "$hex"
+    fine "$hex"
+}
+
+rete_nascosta() {
+    local testo s sic
+    read -r -p "Nome della rete (SSID): " testo || return 1
+    [[ -n $testo ]] || return 1
+    if (( $(printf '%s' "$testo" | wc -c) > 32 )); then
+        echo "Un SSID ha al massimo 32 byte."
+        return 1
+    fi
+    echo "Sicurezza: 1 = WPA2 (la piu' comune), 2 = WPA3, 3 = aperta"
+    read -r -p "Scelta [1]: " s || return 1
+    case ${s:-1} in
+        1) sic=WPA2 ;;
+        2) sic=WPA3 ;;
+        3) sic=aperta ;;
+        *) echo "Scelta non valida."; return 1 ;;
+    esac
+    collega "$(printf '%s' "$testo" | od -An -tx1 | tr -d ' \n')" "$sic" 1
+}
+
+menu_salvate() {
+    local i n nota
+    reti_salvate
+    if (( ${#SAL_ID[@]} == 0 )); then
+        echo "Nessuna rete salvata."
+        return
+    fi
+    echo
+    echo "Reti salvate:"
+    for i in "${!SAL_ID[@]}"; do
+        nota=""
+        [[ ${SAL_FLAGS[i]} == *CURRENT* ]] && nota="  (collegato)"
+        printf '%3d  %s%s\n' $(( i + 1 )) "$(ssid_testo "${SAL_HEX[i]}")" "$nota"
+    done
+    read -r -p "Numero della rete da dimenticare (Invio per tornare): " n || return
+    [[ $n =~ ^[0-9]+$ ]] && (( n >= 1 && n <= ${#SAL_ID[@]} )) || return
+    i=$(( n - 1 ))
+    nota=""
+    [[ ${SAL_FLAGS[i]} == *CURRENT* ]] && nota=" (ti scollega)"
+    si_no "Dimentico $(ssid_testo "${SAL_HEX[i]}")$nota?" n || return
+    wpa_ok remove_network "${SAL_ID[i]}"
+    wpa_ok save_config
+    chmod 600 "$CONF"
+    echo "Fatto."
+}
+
+# Da SSH attraverso il WiFi, cambiare rete fa cadere la sessione stessa.
+# Si controlla prima di sudo, che toglie SSH_CONNECTION dall'ambiente.
+avviso_ssh() {
+    local ssh
+    read -r -a ssh <<< "${SSH_CONNECTION:-}"
+    if (( ${#ssh[@]} == 4 )) && [[ ${ssh[2]} == "$(indirizzo_ip)" ]]; then
+        echo "Sei collegato via SSH attraverso il WiFi: se cambi rete la sessione si interrompe."
+        echo "Meglio il cavo Ethernet, il display o la seriale."
+        si_no "Continuo lo stesso?" n || exit 0
+    fi
+}
+
+avvia_supplicant() {
+    local t
+    [[ -S $CTRL/$IFACE ]] && return
+    echo "Avvio $SERVIZIO..."
+    systemctl start "$SERVIZIO"
+    for (( t = 0; t < 10; t++ )); do
+        [[ -S $CTRL/$IFACE ]] && return
+        sleep 0.5
+    done
+    errore "$SERVIZIO non risponde: guarda 'journalctl -u $SERVIZIO'."
+}
+
+# --- Inizio -------------------------------------------------------------
+
+[[ -d /sys/class/net/$IFACE ]] ||
+    errore "chiavetta WiFi non trovata ($IFACE non esiste): inseriscila, meglio sull'hub alimentato, e riprova."
+
+if (( EUID != 0 )); then
+    avviso_ssh
+    exec sudo "$(readlink -f "$0")" "$@"
+fi
+
+avvia_supplicant
+while true; do
+    echo
+    mostra_stato
+    cerca
+    mostra_elenco
+    echo
+    read -r -p "Numero della rete, r = cerca di nuovo, n = rete nascosta, s = reti salvate, q = esci: " scelta ||
+        { echo; exit 0; }
+    case ${scelta,,} in
+        q)    exit 0 ;;
+        r|"") ;;
+        n)    rete_nascosta && exit 0 ;;
+        s)    menu_salvate ;;
+        *)    if [[ $scelta =~ ^[0-9]+$ ]] && (( scelta >= 1 && scelta <= ${#RETI_HEX[@]} )); then
+                  i=$(( scelta - 1 ))
+                  collega "${RETI_HEX[i]}" "${RETI_SIC[i]}" 0 && exit 0
+              else
+                  echo "Scelta non valida."
+              fi ;;
+    esac
+done

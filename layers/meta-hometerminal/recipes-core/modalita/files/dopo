@@ -1,0 +1,39 @@
+#!/bin/sh
+# dopo <menu|meteo|giochi> - cosa avviare quando il programma sul display
+# finisce. Lo lancia systemd (ExecStopPost, come root) con SERVICE_RESULT,
+# EXIT_CODE ed EXIT_STATUS nell'ambiente.
+#
+#   menu, uscita 20      -> modalita' meteo
+#   menu, uscita 21      -> modalita' giochi
+#   menu, uscita 22      -> modalita' PC
+#   menu, altro successo -> niente (fermato: cambio di modalita' o
+#                           spegnimento)
+#   menu rotto           -> modalita' PC: un login per poter entrare
+#   meteo, uscita 10     -> torna al menu (Esc)
+#   meteo, altro successo-> niente
+#   meteo rotto          -> torna al menu
+#   giochi: come il meteo (10 = Esc, torna al menu)
+#
+# Durante lo spegnimento non si avvia niente.
+
+stato=$(systemctl is-system-running 2>/dev/null)
+[ "$stato" = stopping ] && exit 0
+
+avvia() {
+    systemctl --no-block start "$1.target"
+}
+
+case "$1:$SERVICE_RESULT:$EXIT_STATUS" in
+    menu:success:20)   avvia meteo ;;
+    menu:success:21)   avvia giochi ;;
+    menu:success:22)   avvia pc ;;
+    menu:success:*)    ;;
+    menu:*)            avvia pc ;;
+    meteo:success:10)  avvia menu ;;
+    meteo:success:*)   ;;
+    meteo:*)           avvia menu ;;
+    giochi:success:10) avvia menu ;;
+    giochi:success:*)  ;;
+    giochi:*)          avvia menu ;;
+esac
+exit 0

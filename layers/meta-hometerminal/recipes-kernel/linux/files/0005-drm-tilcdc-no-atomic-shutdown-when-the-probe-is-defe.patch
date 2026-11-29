@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: meta-hometerminal <meta-hometerminal@localhost>
+Date: Sun, 25 Oct 2026 21:00:00 +0100
+Subject: [PATCH] drm/tilcdc: no atomic shutdown when the probe is deferred
+
+With an external bridge that probes after tilcdc (the ITE IT66122 on
+I2C0 of the BeagleBone Black Rev D) the first tilcdc probe returns
+-EPROBE_DEFER from tilcdc_attach_external_device(), before
+drm_mode_config_reset() has created the CRTC state. tilcdc_fini() then
+calls drm_atomic_helper_shutdown(), which fails and logs:
+
+  tilcdc 4830e000.lcdc: [drm] *ERROR* Disabling all crtc's during
+  unload failed with -12
+
+Call it only when the device was registered; the CRTC hardware is
+already switched off by tilcdc_crtc_shutdown().
+
+Upstream-Status: Pending
+---
+ drivers/gpu/drm/tilcdc/tilcdc_drv.c | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/tilcdc/tilcdc_drv.c b/drivers/gpu/drm/tilcdc/tilcdc_drv.c
+index cd5eefa..962ecb4 100644
+--- a/drivers/gpu/drm/tilcdc/tilcdc_drv.c
++++ b/drivers/gpu/drm/tilcdc/tilcdc_drv.c
+@@ -175,7 +175,15 @@ static void tilcdc_fini(struct drm_device *dev)
+ 		drm_dev_unregister(dev);
+ 
+ 	drm_kms_helper_poll_fini(dev);
+-	drm_atomic_helper_shutdown(dev);
++	/*
++	 * When tilcdc_init() fails before drm_mode_config_reset() (e.g. the
++	 * external bridge is not probed yet and the probe is deferred) the
++	 * CRTC has no atomic state: disabling everything fails with -ENOMEM
++	 * and logs an error. The hardware is already off, see
++	 * tilcdc_crtc_shutdown() above.
++	 */
++	if (priv->is_registered)
++		drm_atomic_helper_shutdown(dev);
+ 	tilcdc_irq_uninstall(dev);
+ 	drm_mode_config_cleanup(dev);
+ 
+-- 
+2.43.0
+

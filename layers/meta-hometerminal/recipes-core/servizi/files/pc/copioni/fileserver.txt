@@ -1,0 +1,24 @@
+# File server: accendere, cambiare nome e permessi, salvare
+foto spento
+premi acceso
+contiene /etc/servizi/fileserver.conf acceso = si
+esito fileserver ok Acceso: \\192.168.1.50\condivisa (Windows), smb://192.168.1.50/condivisa (Mac, Linux)
+foto acceso
+premi nome
+tasto Cancella
+tasto Cancella
+tasto Cancella
+tasto Cancella
+tasto Cancella
+tasto Cancella
+tasto Cancella
+tasto Cancella
+tasto Cancella
+# lo spazio non e' ammesso: resta fuori
+scrivi foto video
+premi scrittura
+foto modificato
+tasto CtrlS
+contiene /etc/servizi/fileserver.conf nome = fotovideo
+contiene /etc/servizi/fileserver.conf scrittura = no
+tasto Esc

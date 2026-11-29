@@ -1,0 +1,17 @@
+[Unit]
+Description=Allarga il rootfs fino alla fine della memoria (primo avvio)
+# Una volta sola: il file lo crea ExecStartPost solo se tutti i passi
+# sono andati bene. Se qualcosa fallisce, il servizio riprova al
+# prossimo avvio (e il motivo sta in "journalctl -u grow-rootfs").
+ConditionPathExists=!/var/lib/grow-rootfs/fatto
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+StateDirectory=grow-rootfs
+ExecStart=@LIBEXECDIR@/grow-rootfs
+ExecStartPost=/bin/touch /var/lib/grow-rootfs/fatto
+
+[Install]
+WantedBy=multi-user.target

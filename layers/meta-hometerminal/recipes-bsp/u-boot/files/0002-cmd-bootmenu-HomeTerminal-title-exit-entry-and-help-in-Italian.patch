@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: meta-hometerminal <meta-hometerminal@localhost>
+Date: Mon, 26 Oct 2026 10:00:00 +0100
+Subject: [PATCH] cmd: bootmenu: HomeTerminal title, exit entry and help line in
+ Italian
+
+The boot menu of the HomeTerminal station (opened with Ctrl+C from the USB
+keyboard or the serial line) is read on the display by Italian users:
+its title becomes the name of the boot screen, "HomeTerminal Boot 1.0", the exit
+entry that bootmenu always adds at the end says where it leads (the
+U-Boot command line), and the help line says which keys to use. Esc
+selects that last entry.
+
+Upstream-Status: Inappropriate [HomeTerminal specific]
+---
+ cmd/bootmenu.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/cmd/bootmenu.c b/cmd/bootmenu.c
+index d310877..c758084 100644
+--- a/cmd/bootmenu.c
++++ b/cmd/bootmenu.c
+@@ -423,7 +423,7 @@ static struct bootmenu_data *bootmenu_create(int uefi, int delay)
+ 
+ 		/* Add Quit entry if exiting bootmenu is disabled */
+ 		if (!IS_ENABLED(CONFIG_BOOTMENU_DISABLE_UBOOT_CONSOLE))
+-			entry->title = strdup("0. Exit");
++			entry->title = strdup("0. Riga di comando di U-Boot");
+ 		else
+ 			entry->title = strdup("0. Quit");
+ 
+@@ -482,7 +482,7 @@ static void menu_display_statusline(struct menu *m)
+ 	printf(ANSI_CURSOR_POSITION, 1, 1);
+ 	puts(ANSI_CLEAR_LINE);
+ 	printf(ANSI_CURSOR_POSITION, 2, 3);
+-	puts("*** U-Boot Boot Menu ***");
++	puts("*** HomeTerminal Boot 1.0 ***");
+ 	puts(ANSI_CLEAR_LINE_TO_END);
+ 	printf(ANSI_CURSOR_POSITION, 3, 1);
+ 	puts(ANSI_CLEAR_LINE);
+@@ -491,7 +491,7 @@ static void menu_display_statusline(struct menu *m)
+ 	printf(ANSI_CURSOR_POSITION, menu->count + 5, 1);
+ 	puts(ANSI_CLEAR_LINE);
+ 	printf(ANSI_CURSOR_POSITION, menu->count + 6, 3);
+-	puts("Press UP/DOWN to move, ENTER to select, ESC to quit");
++	puts("Su/Giu: scegli    Invio: avvia    Esc: riga di comando");
+ 	puts(ANSI_CLEAR_LINE_TO_END);
+ 	printf(ANSI_CURSOR_POSITION, menu->count + 7, 1);
+ 	puts(ANSI_CLEAR_LINE);
+-- 
+2.43.0
+

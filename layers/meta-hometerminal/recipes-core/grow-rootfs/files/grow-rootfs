@@ -1,0 +1,42 @@
+#!/bin/sh
+# HomeTerminal - allarga la partizione del rootfs e il suo ext4 fino alla fine
+# della memoria su cui sta (microSD o eMMC, qualunque taglia).
+#
+# Lo lancia grow-rootfs.service una volta sola, al primo avvio.
+# Si puo' anche rilanciare a mano: se la partizione arriva gia' in
+# fondo, non cambia niente.
+set -eu
+
+# Partizione e disco del rootfs, ricavati da major:minor via sysfs:
+# findmnt puo' riportare come sorgente /dev/root, che non e' un device
+# vero, mentre MAJ:MIN e' sempre quello giusto. findmnt allinea la
+# colonna con spazi in coda: vanno tolti.
+majmin=$(findmnt -n -o MAJ:MIN / | tr -d ' ')
+part=$(readlink -f "/sys/dev/block/$majmin")
+partnum=$(cat "$part/partition")
+partdev="/dev/${part##*/}"
+disk_sys="${part%/*}"
+disk="/dev/${disk_sys##*/}"
+
+echo "rootfs: $partdev, partizione $partnum di $disk"
+
+# 1. GPT: la copia di riserva della tabella sta in fondo al disco. Il
+#    .wic l'ha scritta alla fine della SUA dimensione (1,5 GB), non alla
+#    fine della memoria, e finche' resta li' lo spazio dopo non e'
+#    utilizzabile.
+if sfdisk -d "$disk" | grep -q '^label: gpt'; then
+    sfdisk --relocate gpt-bak-std "$disk"
+fi
+
+# 2. La partizione arriva fino alla fine (", +" = stesso inizio,
+#    dimensione massima). UUID, nome e tipo non cambiano.
+#    --no-reread: il disco e' in uso (ci gira il sistema), sfdisk
+#    altrimenti si rifiuta di scrivere; ci pensa partx a dirlo al kernel.
+echo ", +" | sfdisk --no-reread --force -N "$partnum" "$disk"
+
+# 3. Il kernel aggiorna la dimensione della partizione montata
+#    (BLKPG_RESIZE_PARTITION), senza riavviare.
+partx -u --nr "$partnum" "$disk"
+
+# 4. ext4 si allarga anche montato.
+resize2fs "$partdev"

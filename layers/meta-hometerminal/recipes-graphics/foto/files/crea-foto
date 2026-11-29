@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+# crea-foto - le foto della scrivania (programma foto), pronte per il
+# display: dalla cartella foto/ del progetto a immagini/ di questa recipe.
+#
+# Si lancia sul PC di build (serve Pillow), da questa cartella:
+#   ./crea-foto
+# poi bitbake hometerminal-flasher. Gli originali in foto/ non si toccano; i PNG
+# di immagini/ si rifanno da capo a ogni lancio (una foto tolta da foto/
+# sparisce anche dalla scheda). foto/ e' fuori da git (.gitignore), ma i
+# PNG di immagini/ no: nel repository pubblico ci sono solo le cinque
+# immagini d'esempio, e le foto personali non vanno messe nei commit.
+#
+# Per ogni foto:
+#  - si raddrizza secondo l'EXIF (le foto dei telefoni);
+#  - si riduce per stare tutta in 800x480 tenendo conto dei PIXEL NON
+#    QUADRATI del Raystar (0,193 x 0,179 mm): un'immagine con le
+#    proporzioni A (larghezza/altezza vere) va disegnata larga
+#    A * 0,179/0,193 volte l'altezza in pixel, se no a schermo appare
+#    allargata del 7% (wiki, 17-trappole, 17sedecies);
+#  - si riduce ai colori esatti di RGB565 con il retino ordinato di
+#    crea-risorse: Weston (pixman, gbm-format=rgb565) tronca a 16 bit, e
+#    cosi' il retino arriva intatto sul display e i cieli non fanno bande.
+#    PNG e non JPEG, che rovinerebbe il retino.
+#
+# Il programma foto mostra i PNG in ordine di nome: foto-01.png,
+# foto-02.png... nell'ordine dei nomi in foto/.
+
+import importlib.machinery
+import importlib.util
+from pathlib import Path
+
+from PIL import Image, ImageOps
+
+QUI = Path(__file__).resolve().parent
+ORIGINALI = QUI.parents[4] / "foto"
+USCITA = QUI / "immagini"
+RISORSE = QUI.parents[2] / "recipes-meteo/meteo/files/risorse/crea-risorse"
+_l = importlib.machinery.SourceFileLoader("crea_risorse", str(RISORSE))
+_s = importlib.util.spec_from_loader("crea_risorse", _l)
+cr = importlib.util.module_from_spec(_s)
+_l.exec_module(cr)
+
+W, H = 800, 480
+PIXEL = 0.179 / 0.193          # altezza / larghezza di un pixel del display
+ESTENSIONI = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+
+
+def misura(w, h):
+    """La misura in pixel del display per una foto w x h, tutta dentro."""
+    larga = w / h * PIXEL          # larghezza / altezza in pixel del display
+    if larga > W / H:
+        return W, max(1, round(W / larga))
+    return max(1, round(H * larga)), H
+
+
+def main():
+    originali = sorted(p for p in ORIGINALI.iterdir() if p.suffix.lower() in ESTENSIONI)
+    if not originali:
+        raise SystemExit(f"nessuna foto in {ORIGINALI}")
+    USCITA.mkdir(exist_ok=True)
+    for vecchia in USCITA.glob("foto-*.png"):
+        vecchia.unlink()
+    for i, p in enumerate(originali, 1):
+        img = ImageOps.exif_transpose(Image.open(p)).convert("RGB")
+        w, h = misura(*img.size)
+        img = img.resize((w, h), Image.LANCZOS)
+        nome = USCITA / f"foto-{i:02d}.png"
+        cr.a_rgb565(img).save(nome, optimize=True)
+        print(f"{nome.name}: {p.name} {img.size[0]}x{img.size[1]} "
+              f"({nome.stat().st_size // 1024} KB)")
+
+
+if __name__ == "__main__":
+    main()

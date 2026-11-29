@@ -1,0 +1,179 @@
+#!/bin/bash
+# prova-sul-pc - le quattro finestre di servizi sul PC: gli stessi
+# binari della scheda (ARM, Qt6) sotto qemu-arm, con la piattaforma
+# "offscreen" di Qt, ciascuno con il suo copione (copioni/*.txt: fuoco e
+# tasti, screenshot, controlli sui file scritti). Tutto in una radice
+# finta (HOMETERMINAL_RADICE): configurazioni, dispositivi del monitor, un
+# database di vnStat, i contatori di /proc/net/dev; per Pi-hole un finto
+# pihole-FTL in Python che risponde all'API (con la password: login).
+# Prova anche lo script applica sulla stessa radice.
+#
+#   ./prova-sul-pc [cartella png]
+#
+# Prima: "bitbake servizi" (e hometerminal-image, per il file dei
+# produttori di nmap e la configurazione di rete). Esce con il numero di
+# controlli non riusciti.
+set -u
+QUI=$(cd "$(dirname "$0")" && pwd)
+BUILD_YOCTO=$(cd "$QUI/../../../../../../build" && pwd)
+W=$(ls -d "$BUILD_YOCTO"/tmp/work/*/servizi/1.0 | head -n 1)
+ROOTFS=$(ls -d "$BUILD_YOCTO"/tmp/work/*/hometerminal-image/1.0/rootfs | head -n 1)
+Q=$BUILD_YOCTO/tmp/sysroots-components/x86_64/qemu-native/usr/bin/qemu-arm
+FONT=$(ls -d "$BUILD_YOCTO"/tmp/work/all-poky-linux/ttf-roboto/*/sources | head -n 1)
+USCITA=${1:-$BUILD_YOCTO/servizi-pc}
+mkdir -p "$USCITA"
+RADICE=$(mktemp -d)
+trap 'kill $FINTO 2>/dev/null; rm -rf "$RADICE"' EXIT
+
+# --- la radice finta ---------------------------------------------------
+mkdir -p "$RADICE"/etc/servizi "$RADICE"/etc/systemd/network "$RADICE"/run/servizi \
+    "$RADICE"/run/monitor "$RADICE"/var/lib/monitor "$RADICE"/var/lib/vnstat \
+    "$RADICE"/usr/share/nmap "$RADICE"/proc/net "$RADICE"/srv/condivisa "$RADICE"/tmp
+cp "$QUI"/../conf/*.conf "$RADICE"/etc/servizi/
+sed -i 's/^acceso = no/acceso = si/' "$RADICE"/etc/servizi/monitor.conf
+sed -i 's/^acceso = no/acceso = si/; s/^password =.*/password = segreta/' "$RADICE"/etc/servizi/pihole.conf
+cp "$ROOTFS"/etc/systemd/network/10-lan.network "$RADICE"/etc/systemd/network/
+cp "$ROOTFS"/usr/share/nmap/nmap-mac-prefixes "$RADICE"/usr/share/nmap/
+touch "$RADICE"/srv/condivisa/vacanze.jpg "$RADICE"/srv/condivisa/documenti
+ora=$(date +%s)
+{
+    echo "# monitord: mac ip primo ultimo presente nuovo nome"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+        "c8:3a:35:00:00:01" 192.168.1.1 $((ora - 900000)) $ora 1 0 "router.lan" \
+        "1c:ba:8c:00:00:02" 192.168.1.50 $((ora - 900000)) $ora 1 0 "-" \
+        "3c:22:fb:12:34:56" 192.168.1.23 $((ora - 3600)) $ora 1 1 "-" \
+        "b8:27:eb:aa:bb:cc" 192.168.1.40 $((ora - 800000)) $((ora - 90000)) 0 0 "raspberrypi.lan" \
+        "f0:18:98:01:02:03" 192.168.1.31 $((ora - 500000)) $ora 1 0 "portatile.lan" \
+        "00:0c:29:11:22:33" 192.168.1.77 $((ora - 200000)) $((ora - 7200)) 0 0 "-" \
+        "dc:a6:32:44:55:66" 192.168.1.12 $((ora - 900000)) $ora 1 0 "-" \
+        "a4:83:e7:77:88:99" 192.168.1.35 $((ora - 100000)) $ora 1 0 "telefono.lan" \
+        "ac:bc:32:00:00:09" 192.168.1.90 $((ora - 50000)) $ora 1 1 "-" \
+        "00:11:32:ab:cd:ef" 192.168.1.5 $((ora - 900000)) $ora 1 0 "nas.lan"
+} > "$RADICE"/var/lib/monitor/dispositivi
+printf 'scansione=%s\ndurata_ms=3520\npresenti=8\ntotale=10\ninterfaccia=eth0\nrete=192.168.1.0/24\nintervallo=5\nerrore=\n' \
+    "$((ora - 60))" > "$RADICE"/run/monitor/stato
+cat > "$RADICE"/proc/net/dev <<EOF
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:  123456     100    0    0    0     0          0         0   123456     100    0    0    0     0       0          0
+  eth0: 98765432   80000    0    0    0     0          0         0 12345678   60000    0    0    0     0       0          0
+ wlan0:  5432100    4000    0    0    0     0          0         0   543210    3000    0    0    0     0       0          0
+EOF
+python3 - "$RADICE"/var/lib/vnstat/vnstat.db <<'EOF'
+import datetime, random, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.executescript("""
+CREATE TABLE interface(id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, alias TEXT, active INTEGER NOT NULL,
+  created DATE NOT NULL, updated DATE NOT NULL, rxcounter INTEGER NOT NULL, txcounter INTEGER NOT NULL,
+  rxtotal INTEGER NOT NULL, txtotal INTEGER NOT NULL);
+CREATE TABLE day(id INTEGER PRIMARY KEY, interface INTEGER, date DATE NOT NULL, rx INTEGER NOT NULL, tx INTEGER NOT NULL);
+CREATE TABLE month(id INTEGER PRIMARY KEY, interface INTEGER, date DATE NOT NULL, rx INTEGER NOT NULL, tx INTEGER NOT NULL);
+""")
+random.seed(3)
+oggi = datetime.date(2026, 10, 25)
+for i, nome in ((1, "eth0"), (2, "wlan0")):
+    db.execute("INSERT INTO interface VALUES (?,?,NULL,1,'2026-09-01','2026-10-25',0,0,0,0)", (i, nome))
+    scala = 9e8 if i == 1 else 6e7
+    for k in range(26):
+        d = oggi - datetime.timedelta(days=25 - k)
+        db.execute("INSERT INTO day(interface, date, rx, tx) VALUES (?,?,?,?)",
+                   (i, d.isoformat(), int(scala * random.uniform(0.3, 1.2)), int(scala * random.uniform(0.05, 0.2))))
+    db.execute("INSERT INTO month(interface, date, rx, tx) VALUES (?, '2026-10-01', ?, ?)", (i, int(scala * 20), int(scala * 3)))
+db.commit()
+EOF
+
+# --- il finto pihole-FTL -----------------------------------------------
+PORTA=$((20000 + RANDOM % 20000))
+python3 - "$PORTA" "$RADICE"/tmp/hometerminal-pihole-finto.log <<'EOF' &
+import http.server, json, sys, time
+porta, log = int(sys.argv[1]), sys.argv[2]
+stato = {"blocking": "enabled", "timer": None}
+class H(http.server.BaseHTTPRequestHandler):
+    def scrivi_log(self, corpo=b""):
+        with open(log, "a") as f:
+            f.write("%s %s %s\n" % (self.command, self.path, corpo.decode()))
+    def manda(self, codice, dati):
+        b = json.dumps(dati).encode()
+        self.send_response(codice)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+    def autenticato(self):
+        return self.headers.get("X-FTL-SID") == "sid-di-prova"
+    def do_GET(self):
+        self.scrivi_log()
+        if not self.autenticato():
+            return self.manda(401, {"error": {"key": "unauthorized"}})
+        if self.path == "/api/dns/blocking":
+            return self.manda(200, stato)
+        if self.path == "/api/stats/summary":
+            return self.manda(200, {"queries": {"total": 23517, "blocked": 4821, "percent_blocked": 20.5},
+                                    "clients": {"active": 7, "total": 9},
+                                    "gravity": {"domains_being_blocked": 127345, "last_update": time.time() - 86400 * 2}})
+        self.manda(404, {})
+    def do_POST(self):
+        corpo = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        self.scrivi_log(corpo)
+        if self.path == "/api/auth":
+            ok = json.loads(corpo or b"{}").get("password") == "segreta"
+            return self.manda(200 if ok else 401, {"session": {"valid": ok, "sid": "sid-di-prova" if ok else None}})
+        if not self.autenticato():
+            return self.manda(401, {"error": {"key": "unauthorized"}})
+        if self.path == "/api/dns/blocking":
+            d = json.loads(corpo)
+            stato["blocking"] = "enabled" if d["blocking"] else "disabled"
+            stato["timer"] = d.get("timer")
+            return self.manda(200, stato)
+        if self.path == "/api/action/gravity":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            for r in ("  [i] Neutrino emissions detected...\n", "  [\x1b[1;32m✓\x1b[0m] Building tree\n",
+                      "  [\x1b[1;32m✓\x1b[0m] Done.\n"):
+                self.wfile.write(r.encode())
+                self.wfile.flush()
+                time.sleep(0.2)
+            return
+        self.manda(404, {})
+    def log_message(self, *a):
+        pass
+http.server.ThreadingHTTPServer(("127.0.0.1", porta), H).serve_forever()
+EOF
+FINTO=$!
+
+# --- le finestre --------------------------------------------------------
+errori=0
+for app in fileserver monitor pihole firewall; do
+    case $app in fileserver) bin=file-server ;; pihole) bin=custom-pihole ;; *) bin=$app ;; esac
+    echo "=== $bin"
+    env -i HOME=/tmp LANG=C.UTF-8 TZ=Europe/Rome QEMU_LD_PREFIX="$W/recipe-sysroot" \
+        HOMETERMINAL_RADICE="$RADICE" HOMETERMINAL_PROVA="$QUI/copioni/$app.txt" HOMETERMINAL_PROVA_FOTO="$USCITA" \
+        HOMETERMINAL_FONT="$FONT" HOMETERMINAL_PROVA_IP=192.168.1.50 HOMETERMINAL_PROVA_OGGI=2026-10-25 \
+        HOMETERMINAL_PIHOLE_API="http://127.0.0.1:$PORTA" \
+        "$Q" -L "$W/recipe-sysroot" "$W/build/$bin" 2>&1 | grep -v "^QFont\|propagateSizeHints"
+    e=${PIPESTATUS[0]}
+    errori=$((errori + e))
+done
+
+# --- lo script applica sulla stessa radice ------------------------------
+echo "=== applica"
+sed 's|@UTENTE@|utente|' "$QUI/../applica" > "$RADICE/applica"
+chmod +x "$RADICE/applica"
+for n in fileserver monitor pihole firewall; do
+    HOMETERMINAL_RADICE="$RADICE" "$RADICE/applica" "$n" | grep -v "^PROVA" || errori=$((errori + 1))
+done
+if command -v nft > /dev/null && unshare -rn true 2> /dev/null; then
+    if unshare -rn nft -c -f "$RADICE/var/lib/servizi/firewall.nft"; then
+        echo "OK   regole del firewall valide (nft -c)"
+    else
+        echo "NO   regole del firewall"
+        errori=$((errori + 1))
+    fi
+fi
+grep -q "path = /srv/condivisa" "$RADICE/etc/samba/smb.conf" && echo "OK   smb.conf con la cartella condivisa" ||
+    { echo "NO   smb.conf"; errori=$((errori + 1)); }
+
+echo
+[ $errori = 0 ] && echo "tutte le prove OK" || echo "$errori prove NON riuscite"
+exit $errori

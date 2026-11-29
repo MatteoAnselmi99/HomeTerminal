@@ -1,0 +1,57 @@
+# La modalita' PC sul display: Weston (Wayland) con i terminali, come
+# utente @UTENTE@, entrato da solo (senza password). Fa parte di
+# pc.target e si ferma con lei. Modellato su weston.service di
+# weston-init (openembedded-core).
+[Unit]
+Description=HomeTerminal: modalita' PC grafica sul display (Weston)
+PartOf=pc.target
+# dopo la schermata di avvio, quando i login sono permessi
+Requires=systemd-user-sessions.service
+After=systemd-user-sessions.service splash.service
+# logind (sessione, dispositivi) passa da D-Bus
+Wants=dbus.socket
+After=dbus.socket
+# la scheda video con i permessi di udev (70-drm.rules)
+Requires=dev-dri-card0.device
+After=dev-dri-card0.device
+# tty1 e' sua: niente login di testo insieme. After=: il login di riserva
+# deve essere fermato del tutto prima che Weston prenda tty1; fermandosi
+# fa un vhangup della console, e senza ordine il SIGHUP arrivava a Weston
+# appena partito.
+Conflicts=getty@tty1.service
+After=getty@tty1.service
+# se la grafica non parte, il login di testo
+OnFailure=getty@tty1.service
+ConditionPathExists=/dev/tty0
+
+[Service]
+# pronto quando Weston lo dice (modulo systemd-notify.so)
+Type=notify
+# disegno con la CPU (pixman): la GPU non e' usabile con questo kernel.
+# Il log di Weston va nel journal (journalctl -u pc-grafica).
+ExecStart=/usr/bin/weston --modules=systemd-notify.so --renderer=pixman
+# Weston resta acceso anche senza finestre: c'e' la scrivania con le
+# icone. Se esce pulito riparte; solo allora: con Restart=always un
+# Weston che non parte ripartiva per sempre,
+# e ogni volta OnFailure apriva il login e il riavvio lo richiudeva
+# (schermo che alternava login e nero, carico a 4).
+Restart=on-success
+RestartSec=1
+
+User=@UTENTE@
+Group=@UTENTE@
+WorkingDirectory=~
+# la sessione di logind (seat0, tty1, tipo wayland): da' a Weston la
+# scheda video e la tastiera, e /run/user/<uid>
+PAMName=pc-grafica
+Environment=LIBSEAT_BACKEND=logind
+
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user

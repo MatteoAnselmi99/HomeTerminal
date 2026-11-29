@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: meta-hometerminal <meta-hometerminal@localhost>
+Date: Sun, 25 Oct 2026 22:00:00 +0100
+Subject: [PATCH] cmake: cross-compile without xxd, setcap and verify at
+ install
+
+xxd (from vim) is not a host tool in Yocto: a small python3 script does
+the hex to binary step of the checksum appended to the binary (python3
+inline in the command breaks on the quoting of the build tool). At
+install time the binary is for the target, so it can neither be
+verified by running it nor get file capabilities: those come from the
+systemd unit.
+
+Upstream-Status: Inappropriate [cross-compilation]
+---
+ src/CMakeLists.txt | 10 ++++------
+ src/hex2bin.py     |  7 +++++++
+ 2 files changed, 11 insertions(+), 6 deletions(-)
+ create mode 100644 src/hex2bin.py
+
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 1a9ad2e..2441f9d 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -607,7 +607,7 @@ add_custom_command(TARGET pihole-FTL POST_BUILD COMMENT "Appending sha256sum to
+         COMMAND echo -n "SHA256 checksum of pihole-FTL: " && sha256sum $<TARGET_FILE:pihole-FTL> | cut -d ' ' -f 1
+         COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:pihole-FTL> $<TARGET_FILE_DIR:pihole-FTL>/pihole-FTL.tmp
+         COMMAND echo -n "sha256sum" >> $<TARGET_FILE:pihole-FTL>.tmp
+-        COMMAND sha256sum $<TARGET_FILE:pihole-FTL>.tmp | cut -d ' ' -f 1 | xxd -r -p >> $<TARGET_FILE:pihole-FTL>.tmp
++        COMMAND sha256sum $<TARGET_FILE:pihole-FTL>.tmp | cut -d ' ' -f 1 | python3 ${CMAKE_CURRENT_SOURCE_DIR}/hex2bin.py >> $<TARGET_FILE:pihole-FTL>.tmp
+         COMMAND mv $<TARGET_FILE:pihole-FTL>.tmp $<TARGET_FILE:pihole-FTL>
+         )
+ 
+@@ -616,8 +616,6 @@ add_custom_command(TARGET pihole-FTL POST_BUILD COMMENT "Appending sha256sum to
+ install(TARGETS pihole-FTL
+         RUNTIME DESTINATION bin
+         PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+-find_program(SETCAP setcap)
+-# After installing the binary, we set the capabilities on the binary ...
+-install(CODE "execute_process(COMMAND ${SETCAP} CAP_NET_BIND_SERVICE,CAP_NET_RAW,CAP_NET_ADMIN,CAP_SYS_NICE,CAP_CHOWN,CAP_SYS_TIME+eip \${CMAKE_INSTALL_PREFIX}/bin/pihole-FTL)")
+-# ... and verify the binary integrity
+-install(CODE "execute_process(COMMAND \${CMAKE_INSTALL_PREFIX}/bin/pihole-FTL verify)")
++# Cross build: no setcap and no "pihole-FTL verify" at install time (the
++# binary is for the target, and the capabilities come from the systemd
++# unit, AmbientCapabilities=).
+diff --git a/src/hex2bin.py b/src/hex2bin.py
+new file mode 100644
+index 0000000..0f6fe80
+--- /dev/null
++++ b/src/hex2bin.py
+@@ -0,0 +1,7 @@
++#!/usr/bin/env python3
++# Hex digits on stdin -> raw bytes on stdout (what "xxd -r -p" does), for
++# the checksum appended to the binary.
++import binascii
++import sys
++
++sys.stdout.buffer.write(binascii.unhexlify(sys.stdin.read().strip()))
+-- 
+2.43.0
+

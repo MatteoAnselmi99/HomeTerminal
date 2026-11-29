@@ -1,0 +1,991 @@
+#!/usr/bin/env python3
+# crea-risorse - fondi e icone di meteo, in stile Frutiger Aero.
+#
+# Si lancia sul PC di build (serve Pillow), da questa cartella:
+#   ./crea-risorse
+# e i PNG prodotti si mettono nella recipe insieme allo script, come
+# l'immagine di psplash. Tutto e' disegnato qui, niente immagini prese
+# altrove: nessun problema di licenze.
+#
+# Produce:
+#   sfondo-<tema>.png      800x480, il fondo di ogni tema
+#   vetro-<tema>.png       lo stesso fondo sfocato: e' quello che si vede
+#                          attraverso i pannelli di vetro
+#   meteo-<tipo>-<px>.png  icone del tempo, 128/64/40/24 px, trasparenti
+#   freccia-<px>.png       freccia del vento (punta in alto, ruotata dal
+#                          programma)
+#   menu-<modo>-<px>.png   icone del menu delle modalita' (meteo, giochi,
+#                          pc), 160/128/96/64 px; menu-neon-<modo>-<px>.png
+#                          le stesse al neon, per lo stile tron
+#
+# I fondi sono gia' ridotti ai colori RGB565 del display, con un retino
+# ordinato: senza, un cielo sfumato a 16 bit fa le bande.
+
+import math
+import random
+from pathlib import Path
+
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
+
+W, H = 800, 480
+QUI = Path(__file__).resolve().parent
+SS = 4                      # sovracampionamento delle icone
+
+
+# --- strumenti ------------------------------------------------------------
+
+def gradiente_v(tappe, w=W, h=H):
+    """Sfumatura verticale; tappe = [(posizione 0..1, (r, g, b)), ...]."""
+    col = Image.new("RGB", (1, h))
+    px = col.load()
+    for y in range(h):
+        t = y / (h - 1)
+        for (p0, c0), (p1, c1) in zip(tappe, tappe[1:]):
+            if p0 <= t <= p1:
+                k = (t - p0) / (p1 - p0) if p1 > p0 else 0.0
+                px[0, y] = tuple(round(a + (b - a) * k) for a, b in zip(c0, c1))
+                break
+    return col.resize((w, h))
+
+
+# Image.radial_gradient vale 0 al centro e 181 sul bordo del cerchio
+# inscritto (255 solo negli angoli): le distanze si contano su 181.
+RAGGIO_GRADIENTE = 181
+
+
+def radiale(d, morbido=2.0):
+    """Maschera L d x d: 255 al centro, 0 al bordo del cerchio."""
+    m = Image.radial_gradient("L").resize((d, d))
+    return m.point(lambda v: int(255 * max(0.0, 1 - v / RAGGIO_GRADIENTE) ** morbido))
+
+
+def sovrapponi(base, strato, x=0, y=0):
+    """alpha_composite che accetta anche posizioni fuori dall'immagine."""
+    tela = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    # senza maschera: su una tela trasparente paste copia RGBA tale e
+    # quale; con la maschera mescolerebbe il colore col nero (grigio)
+    tela.paste(strato, (int(x), int(y)))
+    return Image.alpha_composite(base, tela)
+
+
+def riduci(img, lato):
+    """Riduzione in alfa premoltiplicata: i pixel trasparenti (neri) non
+    sporcano di grigio i bordi semitrasparenti."""
+    return img.convert("RGBa").resize((lato, lato), Image.LANCZOS).convert("RGBA")
+
+
+def sfuma_bordi(strato):
+    """Porta a zero la trasparenza verso i bordi della tela: gli aloni
+    sfocati non devono finire tagliati in un quadrato."""
+    lato = strato.size[0]
+    m = Image.radial_gradient("L").resize((lato, lato)).point(
+        lambda v: 255 if v < 110 else max(0, 255 - (v - 110) * 255 // 70))
+    a = ImageChops.multiply(strato.getchannel("A"), m)
+    strato = strato.copy()
+    strato.putalpha(a)
+    return strato
+
+
+def colorato(maschera, colore):
+    """Strato RGBA di un colore, con la maschera come trasparenza."""
+    s = Image.new("RGBA", maschera.size, tuple(colore) + (0,))
+    s.putalpha(maschera)
+    return s
+
+
+def bagliore(img, cx, cy, r, colore, forza=1.0, morbido=2.0):
+    m = radiale(2 * r, morbido).point(lambda v: int(v * forza))
+    return sovrapponi(img, colorato(m, colore), cx - r, cy - r)
+
+
+def bolla(img, cx, cy, r, tinta=(255, 255, 255), forza=1.0):
+    """Bolla di sapone lucida: trasparente al centro, bordo chiaro,
+    riflesso in alto a sinistra."""
+    R = r * SS
+    d = 2 * R
+    disco = Image.new("L", (d, d), 0)
+    ImageDraw.Draw(disco).ellipse((0, 0, d - 1, d - 1), fill=255)
+    corpo = Image.radial_gradient("L").resize((d, d)).point(
+        lambda v: int(min(255, min(1.0, v / RAGGIO_GRADIENTE) ** 3 * 170 * forza)))
+    corpo = ImageChops.multiply(corpo, disco)
+    b = colorato(corpo, tinta)
+    bordo = Image.new("L", (d, d), 0)
+    ImageDraw.Draw(bordo).ellipse((0, 0, d - 1, d - 1), outline=int(150 * forza),
+                                  width=max(2, R // 18))
+    b = Image.alpha_composite(b, colorato(bordo.filter(ImageFilter.GaussianBlur(R / 40)),
+                                          (255, 255, 255)))
+    rif = Image.new("L", (d, d), 0)
+    ImageDraw.Draw(rif).ellipse((R * 0.42, R * 0.28, R * 1.12, R * 0.78),
+                                fill=int(210 * forza))
+    rif = rif.filter(ImageFilter.GaussianBlur(R * 0.07))
+    b = Image.alpha_composite(b, colorato(rif, (255, 255, 255)))
+    rif2 = Image.new("L", (d, d), 0)
+    ImageDraw.Draw(rif2).ellipse((R * 1.25, R * 1.35, R * 1.55, R * 1.62),
+                                 fill=int(140 * forza))
+    rif2 = rif2.filter(ImageFilter.GaussianBlur(R * 0.05))
+    b = Image.alpha_composite(b, colorato(rif2, (255, 255, 255)))
+    return sovrapponi(img, riduci(b, 2 * r), cx - r, cy - r)
+
+
+def nuvola_morbida(img, cx, cy, w, h, alfa):
+    """Nuvola di sfondo: ellissi bianche molto sfocate."""
+    m = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(m)
+    for k in range(6):
+        ex = cx + random.uniform(-w / 2, w / 2)
+        ey = cy + random.uniform(-h / 4, h / 4)
+        rx = random.uniform(w * 0.18, w * 0.32)
+        ry = random.uniform(h * 0.35, h * 0.6)
+        d.ellipse((ex - rx, ey - ry, ex + rx, ey + ry), fill=alfa)
+    m = m.filter(ImageFilter.GaussianBlur(h * 0.35))
+    return Image.alpha_composite(img, colorato(m, (255, 255, 255)))
+
+
+def raggi(img, cx, cy, n, lunghezza, ampiezza, alfa, colore=(255, 255, 255)):
+    m = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(m)
+    for k in range(n):
+        a = math.radians(random.uniform(20, 160))
+        da = math.radians(ampiezza * random.uniform(0.5, 1.3))
+        l = lunghezza * random.uniform(0.7, 1.2)
+        p1 = (cx + l * math.cos(a - da), cy + l * math.sin(a - da))
+        p2 = (cx + l * math.cos(a + da), cy + l * math.sin(a + da))
+        d.polygon([(cx, cy), p1, p2], fill=int(alfa * random.uniform(0.5, 1.0)))
+    m = m.filter(ImageFilter.GaussianBlur(10))
+    return Image.alpha_composite(img, colorato(m, colore))
+
+
+BAYER8 = [
+    [0, 32, 8, 40, 2, 34, 10, 42], [48, 16, 56, 24, 50, 18, 58, 26],
+    [12, 44, 4, 36, 14, 46, 6, 38], [60, 28, 52, 20, 62, 30, 54, 22],
+    [3, 35, 11, 43, 1, 33, 9, 41], [51, 19, 59, 27, 49, 17, 57, 25],
+    [15, 47, 7, 39, 13, 45, 5, 37], [63, 31, 55, 23, 61, 29, 53, 21],
+]
+
+
+def a_rgb565(img):
+    """Riduce ai valori esatti di RGB565, con retino ordinato 8x8.
+    I valori scelti sono quelli che LVGL, troncando a 5/6/5 bit, rende
+    tali e quali: il retino arriva intatto sul display."""
+    rgb = img.convert("RGB")
+    w, h = rgb.size
+    piastrella = Image.new("L", (8, 8))
+    piastrella.putdata([v * 4 for riga in BAYER8 for v in riga])
+    soglia = Image.new("L", (w, h))
+    for y in range(0, h, 8):
+        for x in range(0, w, 8):
+            soglia.paste(piastrella, (x, y))
+    canali = []
+    for canale, bit in zip(rgb.split(), (5, 6, 5)):
+        livelli = (1 << bit) - 1
+        passo = 255 / livelli
+        rumore = soglia.point(lambda v: int(round((v / 256 - 0.5) * passo + 128)))
+        c = ImageChops.add(canale, rumore, scale=1.0, offset=-128)
+
+        def q(v, bit=bit, livelli=livelli, passo=passo):
+            n = min(livelli, int(round(v / passo)))
+            return (n << (8 - bit)) | (n >> (2 * bit - 8))
+        canali.append(c.point(q))
+    return Image.merge("RGB", canali)
+
+
+def salva_fondo(nome, img, sfocatura=14):
+    a_rgb565(img).save(QUI / f"sfondo-{nome}.png", optimize=True)
+    vetro = img.convert("RGB").filter(ImageFilter.GaussianBlur(sfocatura))
+    a_rgb565(vetro).save(QUI / f"vetro-{nome}.png", optimize=True)
+
+
+# --- fondi ----------------------------------------------------------------
+
+def fondo_cielo():
+    random.seed(11)
+    img = gradiente_v([(0.0, (6, 72, 160)), (0.45, (40, 150, 222)),
+                       (0.8, (140, 215, 250)), (1.0, (214, 244, 255))]).convert("RGBA")
+    img = bagliore(img, 640, 60, 330, (255, 255, 230), 0.55, 1.6)
+    img = bagliore(img, 640, 60, 90, (255, 255, 255), 0.9, 1.2)
+    img = raggi(img, 640, 60, 9, 700, 2.2, 60)
+    for cx, cy, w, h, a in [(140, 330, 420, 90, 190), (520, 400, 520, 110, 200),
+                            (300, 150, 260, 50, 110), (760, 280, 300, 70, 150)]:
+        img = nuvola_morbida(img, cx, cy, w, h, a)
+    for _ in range(14):
+        img = bolla(img, random.randint(20, 780), random.randint(20, 460),
+                    random.randint(6, 26), forza=random.uniform(0.35, 0.8))
+    salva_fondo("cielo", img)
+
+
+def collina(img, base_y, ampiezza, onde, fase, alto, basso, luce):
+    m = Image.new("L", (W, H), 0)
+    punti = [(0, H)]
+    for x in range(0, W + 1, 4):
+        y = base_y - ampiezza * math.sin(x / W * math.pi * onde + fase) \
+            - ampiezza * 0.35 * math.sin(x / W * math.pi * onde * 2.3 + fase * 1.7)
+        punti.append((x, y))
+    punti.append((W, H))
+    ImageDraw.Draw(m).polygon(punti, fill=255)
+    m = m.filter(ImageFilter.GaussianBlur(1.2))
+    prato = gradiente_v([(0.0, alto), (1.0, basso)], W, H).convert("RGBA")
+    prato.putalpha(m)
+    img = Image.alpha_composite(img, prato)
+    cresta = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(cresta).line(punti[1:-1], fill=luce, width=10)
+    cresta = ImageChops.multiply(cresta.filter(ImageFilter.GaussianBlur(7)), m)
+    return Image.alpha_composite(img, colorato(cresta, (230, 255, 170)))
+
+
+def fondo_prato():
+    random.seed(23)
+    img = gradiente_v([(0.0, (10, 92, 190)), (0.5, (70, 170, 235)),
+                       (0.75, (190, 235, 255)), (1.0, (230, 250, 255))]).convert("RGBA")
+    img = bagliore(img, 160, 40, 300, (255, 255, 235), 0.5, 1.6)
+    img = raggi(img, 160, 40, 7, 600, 2.0, 50)
+    for cx, cy, w, h, a in [(620, 120, 380, 70, 170), (250, 210, 300, 50, 120)]:
+        img = nuvola_morbida(img, cx, cy, w, h, a)
+    img = collina(img, 340, 26, 1.6, 0.6, (120, 200, 70), (40, 130, 40), 150)
+    img = collina(img, 395, 30, 1.2, 2.4, (100, 190, 60), (20, 105, 35), 170)
+    img = collina(img, 450, 22, 2.1, 4.0, (80, 175, 55), (12, 85, 30), 140)
+    for _ in range(10):
+        img = bolla(img, random.randint(20, 780), random.randint(30, 300),
+                    random.randint(7, 22), forza=random.uniform(0.35, 0.75))
+    salva_fondo("prato", img)
+
+
+def fondo_acqua():
+    random.seed(31)
+    img = gradiente_v([(0.0, (70, 210, 235)), (0.35, (20, 150, 200)),
+                       (0.75, (5, 85, 140)), (1.0, (2, 45, 90))]).convert("RGBA")
+    img = bagliore(img, 400, -60, 420, (220, 255, 255), 0.55, 1.5)
+    img = raggi(img, 400, -40, 14, 620, 1.6, 70, (210, 255, 255))
+    luci = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(luci)
+    for _ in range(60):
+        x, y = random.randint(0, W), random.randint(0, H // 2)
+        r = random.randint(8, 30)
+        d.ellipse((x - r, y - r * 0.4, x + r, y + r * 0.4), fill=random.randint(20, 60))
+    img = Image.alpha_composite(img, colorato(luci.filter(ImageFilter.GaussianBlur(6)),
+                                              (230, 255, 255)))
+    for _ in range(38):
+        r = int(random.choice([5, 6, 8, 10, 12, 16, 22, 30, 40]))
+        img = bolla(img, random.randint(10, 790), random.randint(10, 470), r,
+                    tinta=(210, 250, 255), forza=random.uniform(0.45, 0.95))
+    salva_fondo("acqua", img)
+
+
+def fondo_aurora():
+    random.seed(47)
+    img = gradiente_v([(0.0, (2, 8, 28)), (0.55, (4, 28, 58)),
+                       (0.85, (6, 60, 82)), (1.0, (10, 90, 100))]).convert("RGBA")
+    stelle = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(stelle)
+    for _ in range(260):
+        x, y = random.randint(0, W), random.randint(0, H)
+        r = random.choice([0.6, 0.8, 1.0, 1.4])
+        d.ellipse((x - r, y - r, x + r, y + r), fill=random.randint(90, 255))
+    img = Image.alpha_composite(img, colorato(stelle.filter(ImageFilter.GaussianBlur(0.5)),
+                                              (230, 240, 255)))
+    for colore, base, amp, onde, fase, spessore, alfa in [
+            ((60, 255, 170), 170, 55, 1.4, 0.3, 46, 150),
+            ((40, 200, 255), 220, 45, 1.8, 2.0, 34, 120),
+            ((140, 255, 200), 140, 35, 2.4, 4.1, 18, 120),
+            ((150, 110, 255), 110, 30, 1.1, 5.0, 26, 70)]:
+        m = Image.new("L", (W, H), 0)
+        dm = ImageDraw.Draw(m)
+        punti = [(x, base + amp * math.sin(x / W * math.pi * onde + fase))
+                 for x in range(-20, W + 21, 6)]
+        dm.line(punti, fill=alfa, width=spessore)
+        m = m.filter(ImageFilter.GaussianBlur(spessore * 0.7))
+        img = Image.alpha_composite(img, colorato(m, colore))
+        tende = Image.new("L", (W, H), 0)
+        dt = ImageDraw.Draw(tende)
+        for x, y in punti[::3]:
+            dt.line([(x, y), (x, y + random.randint(40, 120))],
+                    fill=int(alfa * random.uniform(0.2, 0.5)), width=4)
+        tende = tende.filter(ImageFilter.GaussianBlur(9))
+        img = Image.alpha_composite(img, colorato(tende, colore))
+    img = bagliore(img, 400, 560, 380, (40, 200, 190), 0.35, 1.5)
+    for _ in range(8):
+        img = bolla(img, random.randint(20, 780), random.randint(260, 460),
+                    random.randint(6, 18), tinta=(170, 255, 230),
+                    forza=random.uniform(0.25, 0.5))
+    salva_fondo("aurora", img, 16)
+
+
+def scena_mare(nome, cielo, mare, sole=None, luce_sole=(255, 245, 210),
+               riflesso=(255, 250, 225), onde=(210, 240, 255), nuvole=(), stelle=0,
+               luna=None, oriz=196, seme=53, scaglie_n=900):
+    """Mare aperto visto dalla riva: cielo e mare (tappe di gradiente
+    sopra e sotto l'orizzonte), sole o luna bassi con la scia di
+    scaglie luminose, onde sottili, nuvole morbide, stelle."""
+    random.seed(seme)
+    tappe = [(k * oriz / H, c) for k, c in cielo]
+    tappe += [((oriz + 1) / H + k * (H - oriz - 1) / H, c) for k, c in mare]
+    img = gradiente_v(tappe).convert("RGBA")
+    if stelle:
+        st = Image.new("L", (W, H), 0)
+        d = ImageDraw.Draw(st)
+        for _ in range(stelle):
+            x, y = random.randint(0, W), random.randint(0, oriz - 8)
+            r = random.choice([0.6, 0.9, 1.2])
+            d.ellipse((x - r, y - r, x + r, y + r), fill=random.randint(70, 230))
+        img = Image.alpha_composite(img, colorato(st, (235, 240, 255)))
+    for cx, cy, w, h, a in nuvole:
+        img = nuvola_morbida(img, cx, cy, w, h, a)
+    sx = 560
+    if sole:
+        sx, sy, raggio = sole
+        img = bagliore(img, sx, sy, raggio * 4, luce_sole, 0.6, 1.6)
+        img = bagliore(img, sx, sy, raggio, (255, 255, 240), 0.95, 1.2)
+    if luna:
+        sx, sy, r = luna
+        img = bagliore(img, sx, sy, r * 5, (170, 200, 255), 0.35, 1.6)
+        disco = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(disco).ellipse((sx - r, sy - r, sx + r, sy + r), fill=255)
+        img = Image.alpha_composite(img, colorato(disco.filter(ImageFilter.GaussianBlur(0.8)),
+                                                  (240, 244, 255)))
+        crateri = Image.new("L", (W, H), 0)
+        dc = ImageDraw.Draw(crateri)
+        for dx, dy, rr in ((-6, -5, 5), (7, 4, 4), (-2, 8, 3), (5, -9, 3)):
+            dc.ellipse((sx + dx - rr, sy + dy - rr, sx + dx + rr, sy + dy + rr), fill=40)
+        img = Image.alpha_composite(img, colorato(crateri.filter(ImageFilter.GaussianBlur(1.5)),
+                                                  (120, 130, 160)))
+    scaglie = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(scaglie)
+    for _ in range(scaglie_n):
+        y = random.uniform(oriz + 2, H)
+        k = (y - oriz) / (H - oriz)
+        x = sx + random.gauss(0, 18 + 160 * k)
+        lw = random.uniform(3, 10 + 30 * k)
+        d.ellipse((x - lw, y - 0.8 - 2 * k, x + lw, y + 0.8 + 2 * k),
+                  fill=int(random.uniform(60, 230) * (1 - 0.6 * k)))
+    img = Image.alpha_composite(img, colorato(scaglie.filter(ImageFilter.GaussianBlur(1.2)),
+                                              riflesso))
+    ond = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(ond)
+    for _ in range(220):
+        y = random.uniform(oriz + 6, H)
+        k = (y - oriz) / (H - oriz)
+        x = random.uniform(-40, W)
+        lw = random.uniform(20, 60 + 140 * k)
+        d.arc((x, y - 4 - 6 * k, x + lw, y + 4 + 6 * k), 200, 340,
+              fill=int(random.uniform(30, 90)), width=max(1, int(1 + 2 * k)))
+    img = Image.alpha_composite(img, colorato(ond.filter(ImageFilter.GaussianBlur(0.8)), onde))
+    linea = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(linea).line([(0, oriz), (W, oriz)], fill=150, width=2)
+    img = Image.alpha_composite(img, colorato(linea.filter(ImageFilter.GaussianBlur(1.5)),
+                                              luce_sole))
+    salva_fondo(nome, img)
+    return img
+
+
+def fondo_oceano():
+    """Mare aperto di giorno: cielo chiaro, sole basso, acqua blu."""
+    scena_mare("oceano",
+               [(0.0, (20, 110, 200)), (0.55, (90, 175, 235)), (1.0, (215, 240, 255))],
+               [(0.0, (40, 150, 205)), (0.45, (10, 100, 170)), (1.0, (2, 40, 95))],
+               sole=(560, 186, 65),
+               nuvole=[(160, 90, 300, 40, 140), (600, 60, 360, 46, 120), (420, 150, 260, 30, 90)])
+
+
+def fondo_oceano_tramonto():
+    """Tramonto sul mare: cielo viola, rosa e arancio, sole sull'orizzonte,
+    scia arancio sull'acqua scura."""
+    scena_mare("oceano-tramonto",
+               [(0.0, (40, 26, 80)), (0.45, (150, 60, 120)), (0.8, (240, 120, 100)),
+                (1.0, (255, 196, 120))],
+               [(0.0, (90, 60, 110)), (0.4, (50, 36, 90)), (1.0, (12, 12, 40))],
+               sole=(500, 196, 70), luce_sole=(255, 190, 110), riflesso=(255, 180, 100),
+               onde=(255, 170, 140), seme=59,
+               nuvole=[(140, 110, 320, 34, 110), (650, 70, 300, 30, 90), (300, 150, 240, 20, 70)])
+
+
+def fondo_oceano_notte():
+    """Mare di notte: cielo stellato, luna alta, scia argentata."""
+    scena_mare("oceano-notte",
+               [(0.0, (2, 6, 24)), (0.7, (8, 24, 58)), (1.0, (24, 48, 90))],
+               [(0.0, (14, 34, 70)), (0.5, (6, 18, 44)), (1.0, (1, 6, 18))],
+               luna=(560, 70, 26), luce_sole=(150, 180, 230), riflesso=(200, 215, 255),
+               onde=(110, 150, 210), stelle=220, seme=67, scaglie_n=650)
+
+
+def fondo_oceano_laguna():
+    """Laguna tropicale: cielo limpido, acqua turchese chiara che sfuma
+    nel blu, sabbia e schiuma in basso."""
+    img = scena_mare("oceano-laguna",
+                     [(0.0, (40, 140, 220)), (0.6, (120, 200, 245)), (1.0, (230, 248, 255))],
+                     [(0.0, (60, 200, 210)), (0.5, (40, 190, 200)), (1.0, (120, 225, 215))],
+                     sole=(640, 70, 40), onde=(235, 255, 255), seme=71, scaglie_n=500,
+                     nuvole=[(200, 120, 300, 36, 150), (520, 160, 280, 28, 120)])
+    random.seed(73)
+    riva = Image.new("L", (W, H), 0)
+    punti = [(x, 420 + 14 * math.sin(x / 90.0) + 6 * math.sin(x / 33.0)) for x in range(0, W + 1, 4)]
+    ImageDraw.Draw(riva).polygon([(0, H)] + punti + [(W, H)], fill=255)
+    sabbia = gradiente_v([(0, (250, 236, 200)), (1, (226, 200, 150))]).convert("RGBA")
+    sabbia.putalpha(riva.filter(ImageFilter.GaussianBlur(1.5)))
+    img = Image.alpha_composite(img, sabbia)
+    schiuma = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(schiuma).line(punti, fill=230, width=7)
+    img = Image.alpha_composite(img, colorato(schiuma.filter(ImageFilter.GaussianBlur(3)),
+                                              (255, 255, 255)))
+    salva_fondo("oceano-laguna", img)
+
+
+def fondo_oceano_profondo():
+    """Sott'acqua, al largo: luce dalla superficie, raggi, neve marina,
+    bolle che salgono e qualche luce bioluminescente."""
+    random.seed(79)
+    img = gradiente_v([(0.0, (20, 120, 170)), (0.3, (6, 66, 120)), (0.7, (2, 26, 60)),
+                       (1.0, (0, 6, 20))]).convert("RGBA")
+    img = bagliore(img, 400, -80, 460, (120, 220, 255), 0.5, 1.4)
+    img = raggi(img, 400, -60, 16, 640, 1.4, 60, (170, 235, 255))
+    neve = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(neve)
+    for _ in range(320):
+        x, y = random.randint(0, W), random.randint(0, H)
+        r = random.choice([0.6, 0.9, 1.3])
+        d.ellipse((x - r, y - r, x + r, y + r), fill=random.randint(40, 150))
+    img = Image.alpha_composite(img, colorato(neve.filter(ImageFilter.GaussianBlur(0.6)),
+                                              (200, 235, 255)))
+    for x, y, r, c in [(120, 380, 50, (60, 255, 200)), (700, 300, 40, (80, 200, 255)),
+                       (560, 430, 30, (120, 255, 220)), (260, 250, 26, (90, 220, 255))]:
+        img = bagliore(img, x, y, r, c, 0.45, 2.0)
+    for _ in range(22):
+        img = bolla(img, random.randint(20, 780), random.randint(20, 460),
+                    random.choice([4, 6, 8, 10, 14]), tinta=(190, 240, 255),
+                    forza=random.uniform(0.35, 0.75))
+    salva_fondo("oceano-profondo", img)
+
+
+def fondo_oceano_onde():
+    """Onde lucide astratte alla Frutiger Aero: nastri d'acqua azzurri e
+    trasparenti con il bordo di luce, su un fondo chiaro."""
+    random.seed(83)
+    img = gradiente_v([(0.0, (235, 250, 255)), (0.5, (190, 232, 250)),
+                       (1.0, (120, 200, 240))]).convert("RGBA")
+    img = bagliore(img, 200, 80, 300, (255, 255, 255), 0.6, 1.4)
+    for base, amp, onde_n, fase, spess, alto, basso, alfa in [
+            (300, 40, 1.2, 0.4, 140, (90, 200, 245), (10, 120, 210), 170),
+            (350, 34, 1.6, 2.0, 110, (60, 180, 240), (0, 90, 190), 160),
+            (410, 28, 2.1, 3.6, 90, (40, 160, 230), (0, 70, 170), 190),
+            (210, 26, 1.4, 5.0, 60, (150, 225, 250), (60, 160, 230), 110)]:
+        alto_pts = [(x, base + amp * math.sin(x / W * math.pi * onde_n + fase))
+                    for x in range(0, W + 1, 4)]
+        basso_pts = [(x, y + spess) for x, y in reversed(alto_pts)]
+        m = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(m).polygon(alto_pts + basso_pts, fill=alfa)
+        m = m.filter(ImageFilter.GaussianBlur(2))
+        nastro = gradiente_v([(0, alto), (1, basso)]).convert("RGBA")
+        nastro.putalpha(m)
+        img = Image.alpha_composite(img, nastro)
+        luce = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(luce).line(alto_pts, fill=230, width=4)
+        img = Image.alpha_composite(img, colorato(luce.filter(ImageFilter.GaussianBlur(2)),
+                                                  (255, 255, 255)))
+    for _ in range(16):
+        img = bolla(img, random.randint(20, 780), random.randint(20, 460),
+                    random.randint(5, 20), forza=random.uniform(0.4, 0.8))
+    salva_fondo("oceano-onde", img)
+
+
+def stella_raggiera(img, cx, cy, r, colore, punte=4, alfa=230):
+    """Stella a raggiera "atomica": punte sottili e un nucleo luminoso."""
+    m = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(m)
+    for k in range(punte):
+        a = math.pi * k / punte * 2 + (math.pi / 4 if punte == 8 and k % 2 else 0)
+        l = r if punte == 4 or k % 2 == 0 else r * 0.55
+        dx, dy = math.cos(a), math.sin(a)
+        larg = r * 0.12
+        d.polygon([(cx + dx * l, cy + dy * l), (cx - dy * larg, cy + dx * larg),
+                   (cx - dx * l * 0.15, cy - dy * l * 0.15), (cx + dy * larg, cy - dx * larg)],
+                  fill=alfa)
+    d.ellipse((cx - r * 0.16, cy - r * 0.16, cx + r * 0.16, cy + r * 0.16), fill=255)
+    img = Image.alpha_composite(img, colorato(m.filter(ImageFilter.GaussianBlur(0.8)), colore))
+    return bagliore(img, int(cx), int(cy), int(r * 0.9), colore, 0.35, 1.8)
+
+
+def fondo_retro():
+    """Retro-futurismo anni '50 e '60: spazio blu petrolio, un pianeta con
+    gli anelli, una luna, orbite e stelle a raggiera crema e arancio."""
+    random.seed(61)
+    img = gradiente_v([(0.0, (8, 28, 56)), (0.6, (14, 58, 84)),
+                       (1.0, (24, 92, 104))]).convert("RGBA")
+    stelle = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(stelle)
+    for _ in range(180):
+        x, y = random.randint(0, W), random.randint(0, H)
+        r = random.choice([0.7, 1.0, 1.3])
+        d.ellipse((x - r, y - r, x + r, y + r), fill=random.randint(80, 220))
+    img = Image.alpha_composite(img, colorato(stelle, (255, 240, 210)))
+    orbite = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(orbite)
+    for bx, by, rx, ry in [(560, 300, 420, 120), (560, 300, 330, 92), (560, 300, 520, 160)]:
+        d.ellipse((bx - rx, by - ry, bx + rx, by + ry), outline=70, width=2)
+    img = Image.alpha_composite(img, colorato(orbite.filter(ImageFilter.GaussianBlur(0.7)),
+                                              (120, 230, 220)))
+    # il pianeta: sfera arancio-crema, anello inclinato davanti e dietro
+    cx, cy, r = 600, 210, 120
+    anello = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(anello)
+    for k, a in ((0, 220), (14, 150), (26, 110)):
+        d.ellipse((cx - 230 + k, cy - 52 + k * 0.25, cx + 230 - k, cy + 52 - k * 0.25),
+                  outline=a, width=9)
+    anello = anello.rotate(-14, center=(cx, cy), resample=Image.BICUBIC)
+    anello = anello.filter(ImageFilter.GaussianBlur(0.9))
+    dietro = anello.copy()
+    ImageDraw.Draw(dietro).rectangle((0, cy, W, H), fill=0)
+    dietro = dietro.rotate(0)
+    img = Image.alpha_composite(img, colorato(dietro, (245, 225, 180)))
+    sfera = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(sfera).ellipse((cx - r, cy - r, cx + r, cy + r), fill=255)
+    # sfumatura piu' grande della sfera e centrata in alto a sinistra: la
+    # luce viene da li', e la sfera resta coperta tutta
+    D = 2 * (r + 80)
+    corpo = ImageOps.colorize(Image.radial_gradient("L").resize((D, D)),
+                              (255, 214, 150), (205, 80, 40)).convert("RGBA")
+    pianeta = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    pianeta.paste(corpo, (cx - 40 - D // 2, cy - 40 - D // 2))
+    pianeta.putalpha(sfera)
+    img = Image.alpha_composite(img, pianeta)
+    fasce = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(fasce)
+    for y, h in ((cy - 60, 14), (cy - 18, 22), (cy + 34, 12)):
+        d.ellipse((cx - r - 20, y - h, cx + r + 20, y + h), fill=55)
+    fasce = ImageChops.multiply(fasce.filter(ImageFilter.GaussianBlur(5)), sfera)
+    img = Image.alpha_composite(img, colorato(fasce, (140, 40, 30)))
+    davanti = anello.copy()
+    ImageDraw.Draw(davanti).rectangle((0, 0, W, cy), fill=0)
+    img = Image.alpha_composite(img, colorato(davanti, (250, 232, 190)))
+    rif = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(rif).ellipse((cx - 85, cy - 100, cx + 20, cy - 40), fill=150)
+    rif = ImageChops.multiply(rif.filter(ImageFilter.GaussianBlur(16)), sfera)
+    img = Image.alpha_composite(img, colorato(rif, (255, 250, 230)))
+    # una luna turchese
+    luna_m = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(luna_m).ellipse((372, 340, 440, 408), fill=255)
+    lc = ImageOps.colorize(Image.radial_gradient("L").resize((90, 90)),
+                           (170, 245, 235), (30, 130, 140)).convert("RGBA")
+    lp = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    lp.paste(lc, (362, 330))
+    lp.putalpha(luna_m)
+    img = Image.alpha_composite(img, lp)
+    for x, y, rr, col, p in [(470, 70, 26, (255, 225, 160), 8), (760, 400, 20, (255, 150, 90), 4),
+                             (340, 200, 14, (150, 240, 230), 4), (720, 60, 12, (255, 240, 200), 4),
+                             (420, 450, 16, (255, 190, 120), 8), (780, 250, 10, (255, 240, 200), 4)]:
+        img = stella_raggiera(img, x, y, rr, col, p)
+    salva_fondo("retro", img, 16)
+
+
+def fondo_tron():
+    """Tron: nero, una griglia al neon in prospettiva che corre verso
+    l'orizzonte, l'orizzonte acceso e qualche fascio di luce."""
+    oriz = 250
+    img = gradiente_v([(0.0, (0, 2, 8)), (oriz / H, (0, 14, 30)),
+                       (oriz / H + 0.001, (0, 6, 14)), (1.0, (0, 0, 0))]).convert("RGBA")
+    griglia = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(griglia)
+    fuga = (W / 2, oriz)
+    for k in range(-22, 23):
+        x = W / 2 + k * 70
+        d.line([fuga, (W / 2 + (x - W / 2) * 3.2, H + 40)], fill=150, width=2)
+    z = 1.0
+    while True:
+        y = oriz + 260 / z
+        if y > H + 10:
+            z += 0.35
+            continue
+        if y - oriz < 3:
+            break
+        d.line([(0, y), (W, y)], fill=int(min(170, 40 + (y - oriz) * 0.7)), width=2)
+        z += 0.55
+    maschera = gradiente_v([(0, (0, 0, 0)), (oriz / H, (0, 0, 0)), (oriz / H + 0.02, (90, 90, 90)),
+                            (1, (255, 255, 255))]).convert("L")
+    griglia = ImageChops.multiply(griglia, maschera)
+    alone = griglia.filter(ImageFilter.GaussianBlur(6))
+    img = Image.alpha_composite(img, colorato(alone, (0, 200, 255)))
+    img = Image.alpha_composite(img, colorato(griglia, (120, 240, 255)))
+    linea = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(linea).line([(0, oriz), (W, oriz)], fill=255, width=3)
+    img = Image.alpha_composite(img, colorato(linea.filter(ImageFilter.GaussianBlur(10)),
+                                              (0, 180, 255)))
+    img = Image.alpha_composite(img, colorato(linea.filter(ImageFilter.GaussianBlur(1)),
+                                              (190, 250, 255)))
+    img = bagliore(img, 400, oriz, 380, (0, 120, 200), 0.45, 1.4)
+    fasci = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(fasci)
+    for x, a in ((120, 60), (300, 40), (520, 50), (690, 70)):
+        d.line([(x, 0), (x, oriz)], fill=a, width=3)
+    img = Image.alpha_composite(img, colorato(fasci.filter(ImageFilter.GaussianBlur(5)),
+                                              (0, 170, 255)))
+    salva_fondo("tron", img, 10)
+
+
+# --- icone ----------------------------------------------------------------
+# Disegnate a 512 px e ridotte: bordi morbidi a ogni dimensione.
+
+L = 512
+
+
+def tela():
+    return Image.new("RGBA", (L, L), (0, 0, 0, 0))
+
+
+def riempi(maschera, alto, basso, y0=None, y1=None):
+    """Riempie la maschera con una sfumatura verticale."""
+    box = maschera.getbbox() or (0, 0, L, L)
+    y0 = box[1] if y0 is None else y0
+    y1 = box[3] if y1 is None else y1
+    g = gradiente_v([(0, alto), (1, basso)], L, max(2, y1 - y0))
+    piena = Image.new("RGB", (L, L), basso)
+    piena.paste(Image.new("RGB", (L, max(0, y0)), alto), (0, 0))
+    piena.paste(g, (0, y0))
+    s = piena.convert("RGBA")
+    s.putalpha(maschera)
+    return s
+
+
+def lucido(maschera, forza=170, altezza=0.5):
+    """Riflesso in alto: bianco che svanisce verso il basso, dentro la forma."""
+    box = maschera.getbbox()
+    if not box:
+        return tela()
+    x0, y0, x1, y1 = box
+    h = int((y1 - y0) * altezza)
+    rif = Image.new("L", (L, L), 0)
+    ImageDraw.Draw(rif).ellipse((x0 + (x1 - x0) * 0.12, y0 + (y1 - y0) * 0.04,
+                                 x1 - (x1 - x0) * 0.12, y0 + h * 1.4), fill=255)
+    sfuma = gradiente_v([(0, (forza,) * 3), (1, (0, 0, 0))], L, max(2, h)).convert("L")
+    alfa = Image.new("L", (L, L), 0)
+    alfa.paste(sfuma, (0, y0))
+    alfa = ImageChops.multiply(alfa, rif)
+    alfa = ImageChops.multiply(alfa, maschera.filter(ImageFilter.MinFilter(9)))
+    return colorato(alfa.filter(ImageFilter.GaussianBlur(4)), (255, 255, 255))
+
+
+def contorno(maschera, colore, spessore=10, alfa=200):
+    interno = maschera.filter(ImageFilter.MinFilter(spessore | 1))
+    bordo = ImageChops.subtract(maschera, interno).point(lambda v: min(255, v * alfa // 255))
+    return colorato(bordo.filter(ImageFilter.GaussianBlur(1.5)), colore)
+
+
+def ombra(maschera, dy=14, alfa=70, sfoca=14):
+    o = Image.new("L", (L, L), 0)
+    o.paste(maschera.point(lambda v: v * alfa // 255), (0, dy))
+    return colorato(o.filter(ImageFilter.GaussianBlur(sfoca)), (0, 30, 70))
+
+
+def sole(cx, cy, r):
+    img = tela()
+    alone = Image.new("L", (L, L), 0)
+    ImageDraw.Draw(alone).ellipse((cx - r * 1.55, cy - r * 1.55, cx + r * 1.55, cy + r * 1.55),
+                                  fill=120)
+    img = Image.alpha_composite(img, sfuma_bordi(colorato(
+        alone.filter(ImageFilter.GaussianBlur(r * 0.3)), (255, 190, 40))))
+    raggi_m = Image.new("L", (L, L), 0)
+    d = ImageDraw.Draw(raggi_m)
+    for k in range(12):
+        a = k * math.pi / 6
+        punta = (cx + r * 1.62 * math.cos(a), cy + r * 1.62 * math.sin(a))
+        b1 = (cx + r * 1.12 * math.cos(a - 0.13), cy + r * 1.12 * math.sin(a - 0.13))
+        b2 = (cx + r * 1.12 * math.cos(a + 0.13), cy + r * 1.12 * math.sin(a + 0.13))
+        d.polygon([b1, punta, b2], fill=255)
+    raggi_m = raggi_m.filter(ImageFilter.GaussianBlur(2))
+    img = Image.alpha_composite(img, riempi(raggi_m, (255, 220, 80), (255, 150, 20)))
+    disco = Image.new("L", (L, L), 0)
+    ImageDraw.Draw(disco).ellipse((cx - r, cy - r, cx + r, cy + r), fill=255)
+    centro = ImageOps.colorize(Image.radial_gradient("L").resize((2 * r, 2 * r)),
+                               (255, 246, 160), (255, 160, 10)).convert("RGBA")
+    s = Image.new("RGBA", (L, L), (0, 0, 0, 0))
+    s.paste(centro, (cx - r, cy - r))
+    s.putalpha(disco)
+    img = Image.alpha_composite(img, s)
+    img = Image.alpha_composite(img, contorno(disco, (230, 120, 0), 8, 160))
+    return Image.alpha_composite(img, lucido(disco, 200, 0.55))
+
+
+def luna(cx, cy, r):
+    img = tela()
+    alone = Image.new("L", (L, L), 0)
+    ImageDraw.Draw(alone).ellipse((cx - r * 1.2, cy - r * 1.2, cx + r * 1.2, cy + r * 1.2),
+                                  fill=100)
+    img = Image.alpha_composite(img, sfuma_bordi(colorato(
+        alone.filter(ImageFilter.GaussianBlur(r * 0.25)), (150, 200, 255))))
+    disco = Image.new("L", (L, L), 0)
+    ImageDraw.Draw(disco).ellipse((cx - r, cy - r, cx + r, cy + r), fill=255)
+    buco = Image.new("L", (L, L), 0)
+    ImageDraw.Draw(buco).ellipse((cx - r * 0.45, cy - r * 1.15, cx + r * 1.45, cy + r * 0.75),
+                                 fill=255)
+    falce = ImageChops.subtract(disco, buco).filter(ImageFilter.GaussianBlur(1))
+    img = Image.alpha_composite(img, riempi(falce, (255, 252, 215), (235, 215, 140)))
+    img = Image.alpha_composite(img, contorno(falce, (190, 160, 80), 8, 150))
+    return Image.alpha_composite(img, lucido(falce, 170, 0.5))
+
+
+def forma_nuvola(x0, y0, w):
+    """Maschera di una nuvola larga w con l'angolo in alto a sinistra in x0, y0."""
+    m = Image.new("L", (L, L), 0)
+    d = ImageDraw.Draw(m)
+    h = w * 0.62
+    d.ellipse((x0 + w * 0.30, y0, x0 + w * 0.78, y0 + w * 0.48), fill=255)
+    d.ellipse((x0 + w * 0.08, y0 + w * 0.16, x0 + w * 0.46, y0 + w * 0.54), fill=255)
+    d.ellipse((x0 + w * 0.60, y0 + w * 0.18, x0 + w * 0.96, y0 + w * 0.54), fill=255)
+    d.rounded_rectangle((x0, y0 + w * 0.30, x0 + w, y0 + h), radius=w * 0.16, fill=255)
+    return m.filter(ImageFilter.GaussianBlur(1.5))
+
+
+def nuvola(x0, y0, w, scura=False):
+    m = forma_nuvola(x0, y0, w)
+    img = Image.alpha_composite(tela(), ombra(m))
+    if scura:
+        corpo = riempi(m, (150, 165, 185), (80, 95, 120))
+        bordo = (60, 75, 100)
+    else:
+        corpo = riempi(m, (255, 255, 255), (196, 222, 245))
+        bordo = (120, 165, 210)
+    img = Image.alpha_composite(img, corpo)
+    img = Image.alpha_composite(img, contorno(m, bordo, 9, 170))
+    return Image.alpha_composite(img, lucido(m, 230 if not scura else 140, 0.5))
+
+
+def goccia(img, cx, cy, s):
+    m = Image.new("L", (L, L), 0)
+    d = ImageDraw.Draw(m)
+    d.ellipse((cx - s, cy - s, cx + s, cy + s), fill=255)
+    d.polygon([(cx - s * 0.92, cy - s * 0.35), (cx, cy - s * 2.3), (cx + s * 0.92, cy - s * 0.35)],
+              fill=255)
+    m = m.filter(ImageFilter.GaussianBlur(1))
+    img = Image.alpha_composite(img, riempi(m, (130, 220, 255), (20, 110, 220)))
+    img = Image.alpha_composite(img, contorno(m, (10, 70, 160), 6, 160))
+    return Image.alpha_composite(img, lucido(m, 200, 0.45))
+
+
+def fiocco(img, cx, cy, s):
+    m = Image.new("L", (L, L), 0)
+    d = ImageDraw.Draw(m)
+    for k in range(3):
+        a = k * math.pi / 3
+        dx, dy = s * math.cos(a), s * math.sin(a)
+        d.line([(cx - dx, cy - dy), (cx + dx, cy + dy)], fill=255, width=int(s * 0.3))
+    d.ellipse((cx - s * 0.3, cy - s * 0.3, cx + s * 0.3, cy + s * 0.3), fill=255)
+    m = m.filter(ImageFilter.GaussianBlur(1))
+    img = Image.alpha_composite(img, contorno(m.filter(ImageFilter.MaxFilter(7)),
+                                              (70, 140, 210), 8, 200))
+    return Image.alpha_composite(img, riempi(m, (255, 255, 255), (200, 235, 255)))
+
+
+def fulmine(img, x, y, s):
+    m = Image.new("L", (L, L), 0)
+    ImageDraw.Draw(m).polygon([(x + s * 0.55, y), (x, y + s * 1.05), (x + s * 0.45, y + s * 1.05),
+                               (x + s * 0.18, y + s * 1.9), (x + s * 0.95, y + s * 0.72),
+                               (x + s * 0.5, y + s * 0.72), (x + s * 0.85, y)], fill=255)
+    m = m.filter(ImageFilter.GaussianBlur(1))
+    alone = colorato(m.filter(ImageFilter.MaxFilter(15)).filter(ImageFilter.GaussianBlur(14))
+                     .point(lambda v: v * 150 // 255), (255, 220, 60))
+    img = Image.alpha_composite(img, alone)
+    img = Image.alpha_composite(img, riempi(m, (255, 245, 140), (255, 170, 0)))
+    img = Image.alpha_composite(img, contorno(m, (200, 110, 0), 7, 200))
+    return Image.alpha_composite(img, lucido(m, 180, 0.4))
+
+
+def nebbia(img, y0):
+    m = Image.new("L", (L, L), 0)
+    d = ImageDraw.Draw(m)
+    for k, (x0, x1) in enumerate([(70, 440), (40, 400), (100, 470)]):
+        y = y0 + k * 52
+        d.rounded_rectangle((x0, y, x1, y + 26), radius=13, fill=255)
+    m = m.filter(ImageFilter.GaussianBlur(1))
+    img = Image.alpha_composite(img, riempi(m, (255, 255, 255), (200, 220, 240)))
+    return Image.alpha_composite(img, contorno(m, (130, 165, 200), 6, 150))
+
+
+def icona(tipo):
+    if tipo == "sole":
+        return sole(256, 256, 135)
+    if tipo == "luna":
+        return luna(256, 256, 165)
+    if tipo == "sole-nuvola":
+        img = sole(200, 190, 105)
+        return Image.alpha_composite(img, nuvola(130, 215, 350))
+    if tipo == "luna-nuvola":
+        img = luna(205, 185, 120)
+        return Image.alpha_composite(img, nuvola(130, 215, 350))
+    if tipo == "nuvola":
+        img = nuvola(150, 100, 300, scura=True)
+        return Image.alpha_composite(img, nuvola(40, 180, 400))
+    if tipo == "nebbia":
+        img = nuvola(70, 60, 370)
+        return nebbia(img, 300)
+    if tipo == "pioviggine":
+        img = nuvola(40, 70, 430)
+        for x in (175, 265, 355):
+            img = goccia(img, x, 410, 18)
+        return img
+    if tipo == "pioggia":
+        img = nuvola(40, 60, 430)
+        for x, y in ((150, 400), (240, 440), (330, 400), (420, 440)):
+            img = goccia(img, x, y, 28)
+        return img
+    if tipo == "neve":
+        img = nuvola(40, 60, 430)
+        for x, y in ((150, 405), (256, 440), (362, 405)):
+            img = fiocco(img, x, y, 40)
+        return img
+    if tipo == "temporale":
+        img = nuvola(40, 50, 430, scura=True)
+        img = fulmine(img, 205, 270, 125)
+        return goccia(img, 395, 420, 22)
+    raise ValueError(tipo)
+
+
+def freccia():
+    img = tela()
+    m = Image.new("L", (L, L), 0)
+    ImageDraw.Draw(m).polygon([(256, 30), (420, 250), (300, 230), (300, 482), (212, 482),
+                               (212, 230), (92, 250)], fill=255)
+    m = m.filter(ImageFilter.GaussianBlur(2))
+    img = Image.alpha_composite(img, ombra(m, 10, 90, 12))
+    img = Image.alpha_composite(img, riempi(m, (120, 240, 255), (0, 130, 210)))
+    img = Image.alpha_composite(img, contorno(m, (255, 255, 255), 14, 230))
+    return Image.alpha_composite(img, lucido(m, 200, 0.5))
+
+
+# --- icone del menu delle modalita' --------------------------------------
+
+def gamepad():
+    """Gamepad lucido argento-azzurro: croce a sinistra, quattro tasti
+    colorati a destra."""
+    img = tela()
+    m = Image.new("L", (L, L), 0)
+    d = ImageDraw.Draw(m)
+    d.ellipse((40, 170, 230, 420), fill=255)
+    d.ellipse((282, 170, 472, 420), fill=255)
+    d.rounded_rectangle((110, 150, 402, 330), radius=80, fill=255)
+    m = m.filter(ImageFilter.GaussianBlur(2))
+    img = Image.alpha_composite(img, ombra(m, 16, 90, 16))
+    img = Image.alpha_composite(img, riempi(m, (235, 245, 255), (120, 150, 190)))
+    img = Image.alpha_composite(img, contorno(m, (60, 90, 140), 10, 200))
+    croce = Image.new("L", (L, L), 0)
+    dc = ImageDraw.Draw(croce)
+    dc.rounded_rectangle((95, 235, 205, 275), radius=8, fill=255)
+    dc.rounded_rectangle((130, 200, 170, 310), radius=8, fill=255)
+    croce = croce.filter(ImageFilter.GaussianBlur(1))
+    img = Image.alpha_composite(img, riempi(croce, (90, 100, 120), (30, 35, 50)))
+    img = Image.alpha_composite(img, lucido(croce, 120, 0.5))
+    for (cx, cy), alto, basso in [((362, 205), (140, 255, 140), (20, 160, 40)),
+                                  ((407, 250), (255, 140, 140), (200, 20, 30)),
+                                  ((317, 250), (140, 190, 255), (20, 80, 210)),
+                                  ((362, 295), (255, 240, 130), (220, 160, 0))]:
+        t = Image.new("L", (L, L), 0)
+        ImageDraw.Draw(t).ellipse((cx - 24, cy - 24, cx + 24, cy + 24), fill=255)
+        t = t.filter(ImageFilter.GaussianBlur(1))
+        img = Image.alpha_composite(img, riempi(t, alto, basso))
+        img = Image.alpha_composite(img, contorno(t, (40, 40, 60), 5, 150))
+        img = Image.alpha_composite(img, lucido(t, 220, 0.5))
+    return Image.alpha_composite(img, lucido(m, 200, 0.45))
+
+
+def monitor():
+    """Schermo lucido con il prompt del terminale, su un piedistallo."""
+    img = tela()
+    piede = Image.new("L", (L, L), 0)
+    dp = ImageDraw.Draw(piede)
+    dp.polygon([(220, 380), (292, 380), (310, 440), (202, 440)], fill=255)
+    dp.rounded_rectangle((150, 430, 362, 462), radius=14, fill=255)
+    piede = piede.filter(ImageFilter.GaussianBlur(1))
+    img = Image.alpha_composite(img, ombra(piede, 10, 80, 12))
+    img = Image.alpha_composite(img, riempi(piede, (200, 210, 225), (110, 120, 140)))
+    cornice = Image.new("L", (L, L), 0)
+    ImageDraw.Draw(cornice).rounded_rectangle((40, 70, 472, 390), radius=34, fill=255)
+    cornice = cornice.filter(ImageFilter.GaussianBlur(1.5))
+    img = Image.alpha_composite(img, ombra(cornice, 14, 90, 16))
+    img = Image.alpha_composite(img, riempi(cornice, (70, 80, 100), (15, 20, 30)))
+    img = Image.alpha_composite(img, contorno(cornice, (150, 170, 200), 8, 180))
+    schermo = Image.new("L", (L, L), 0)
+    ImageDraw.Draw(schermo).rounded_rectangle((70, 100, 442, 360), radius=16, fill=255)
+    img = Image.alpha_composite(img, riempi(schermo, (40, 120, 200), (5, 30, 80)))
+    prompt = Image.new("L", (L, L), 0)
+    dq = ImageDraw.Draw(prompt)
+    dq.line([(115, 175), (175, 230), (115, 285)], fill=255, width=26, joint="curve")
+    dq.rounded_rectangle((200, 268, 300, 292), radius=6, fill=255)
+    prompt = prompt.filter(ImageFilter.GaussianBlur(1.5))
+    alone = colorato(prompt.filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(10))
+                     .point(lambda v: v * 160 // 255), (120, 255, 200))
+    img = Image.alpha_composite(img, alone)
+    img = Image.alpha_composite(img, riempi(prompt, (220, 255, 235), (120, 255, 180)))
+    return Image.alpha_composite(img, lucido(cornice, 150, 0.42))
+
+
+def neon(disegna, colore=(60, 240, 255)):
+    """Icona al neon: le linee disegnate da disegna(d) in bianco-azzurro,
+    con un alone del colore attorno."""
+    m = Image.new("L", (L, L), 0)
+    disegna(ImageDraw.Draw(m))
+    img = tela()
+    for sfoca, forza in ((22, 200), (9, 230)):
+        a = m.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(sfoca))
+        img = Image.alpha_composite(img, colorato(a.point(lambda v: min(255, v * forza // 160)),
+                                                  colore))
+    nucleo = m.filter(ImageFilter.GaussianBlur(1.2))
+    return Image.alpha_composite(img, colorato(nucleo, (225, 255, 255)))
+
+
+def neon_meteo(d):
+    d.ellipse((96, 96, 236, 236), outline=255, width=14)
+    for k in range(8):
+        a = k * math.pi / 4
+        d.line([(166 + 95 * math.cos(a), 166 + 95 * math.sin(a)),
+                (166 + 125 * math.cos(a), 166 + 125 * math.sin(a))], fill=255, width=14)
+    d.arc((170, 220, 330, 380), 180, 300, fill=255, width=14)
+    d.arc((270, 170, 430, 330), 205, 360, fill=255, width=14)
+    d.arc((370, 270, 470, 380), 270, 90, fill=255, width=14)
+    d.line([(190, 380), (420, 380)], fill=255, width=14)
+    d.arc((130, 300, 240, 380), 90, 270, fill=255, width=14)
+
+
+def neon_giochi(d):
+    d.rounded_rectangle((50, 160, 462, 380), radius=100, outline=255, width=14)
+    d.line([(130, 270), (210, 270)], fill=255, width=14)
+    d.line([(170, 230), (170, 310)], fill=255, width=14)
+    for cx, cy in ((350, 230), (390, 270), (310, 270), (350, 310)):
+        d.ellipse((cx - 18, cy - 18, cx + 18, cy + 18), outline=255, width=10)
+
+
+def neon_pc(d):
+    d.rounded_rectangle((50, 80, 462, 370), radius=26, outline=255, width=14)
+    d.line([(120, 170), (190, 225), (120, 280)], fill=255, width=16, joint="curve")
+    d.line([(215, 285), (310, 285)], fill=255, width=16)
+    d.line([(256, 370), (256, 430)], fill=255, width=14)
+    d.line([(170, 440), (342, 440)], fill=255, width=14)
+
+
+def menu_icone():
+    icone = {"meteo": icona("sole-nuvola"), "giochi": gamepad(), "pc": monitor(),
+             "neon-meteo": neon(neon_meteo), "neon-giochi": neon(neon_giochi),
+             "neon-pc": neon(neon_pc)}
+    for nome, grande in icone.items():
+        for px in (160, 128, 96, 64):
+            riduci(grande, px).save(QUI / f"menu-{nome}-{px}.png", optimize=True)
+        print("menu", nome)
+
+
+TIPI = ["sole", "luna", "sole-nuvola", "luna-nuvola", "nuvola", "nebbia",
+        "pioviggine", "pioggia", "neve", "temporale"]
+
+
+def main():
+    for f in (fondo_cielo, fondo_prato, fondo_acqua, fondo_aurora, fondo_oceano,
+              fondo_oceano_tramonto, fondo_oceano_notte, fondo_oceano_laguna,
+              fondo_oceano_profondo, fondo_oceano_onde, fondo_retro, fondo_tron):
+        f()
+        print(f.__name__)
+    for tipo in TIPI:
+        grande = icona(tipo)
+        for px in (128, 64, 40, 24):
+            riduci(grande, px).save(QUI / f"meteo-{tipo}-{px}.png", optimize=True)
+        print(tipo)
+    f = freccia()
+    for px in (64, 40):
+        riduci(f, px).save(QUI / f"freccia-{px}.png", optimize=True)
+    menu_icone()
+
+
+if __name__ == "__main__":
+    main()

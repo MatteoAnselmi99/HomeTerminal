@@ -1,0 +1,28 @@
+[submodule "layers/bitbake"]
+	path = layers/bitbake
+	url = https://git.openembedded.org/bitbake
+	branch = 2.18
+[submodule "layers/openembedded-core"]
+	path = layers/openembedded-core
+	url = https://git.openembedded.org/openembedded-core
+	branch = wrynose
+[submodule "layers/meta-yocto"]
+	path = layers/meta-yocto
+	url = https://git.yoctoproject.org/meta-yocto
+	branch = wrynose
+[submodule "layers/meta-arm"]
+	path = layers/meta-arm
+	url = https://git.yoctoproject.org/meta-arm
+	branch = wrynose
+[submodule "layers/meta-ti"]
+	path = layers/meta-ti
+	url = https://git.yoctoproject.org/meta-ti
+	branch = wrynose
+[submodule "layers/meta-openembedded"]
+	path = layers/meta-openembedded
+	url = https://git.openembedded.org/meta-openembedded
+	branch = wrynose
+[submodule "layers/meta-qt6"]
+	path = layers/meta-qt6
+	url = https://code.qt.io/yocto/meta-qt6.git
+	branch = 6.12

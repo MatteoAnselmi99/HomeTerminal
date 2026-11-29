@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: meta-hometerminal <meta-hometerminal@localhost>
+Date: Tue, 13 Oct 2026 23:00:00 +0200
+Subject: [PATCH] drm: do not wait forever after a failed atomic commit
+
+When drmModeAtomicCommit() fails (e.g. EACCES because another process
+is the DRM master), the request is freed but drm_dev->req is left
+dangling. drm_flush_wait() then polls the DRM fd with no timeout for a
+page flip event that never comes, and the program hangs.
+
+Also keep doing the modeset until a commit succeeds: the first commit
+may be the one that fails.
+
+Upstream-Status: Pending
+---
+ src/drivers/display/drm/lv_linux_drm.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/drivers/display/drm/lv_linux_drm.c b/src/drivers/display/drm/lv_linux_drm.c
+index 050556e..bab632f 100644
+--- a/src/drivers/display/drm/lv_linux_drm.c
++++ b/src/drivers/display/drm/lv_linux_drm.c
+@@ -468,8 +468,6 @@ static int drm_dmabuf_set_plane(drm_dev_t * drm_dev, drm_buffer_t * buf)
+         drm_add_crtc_property(drm_dev, "ACTIVE", 1);
+ 
+         flags |= DRM_MODE_ATOMIC_ALLOW_MODESET;
+-
+-        first = 0;
+     }
+ 
+     drm_add_plane_property(drm_dev, "FB_ID", buf->fb_handle);
+@@ -487,9 +485,11 @@ static int drm_dmabuf_set_plane(drm_dev_t * drm_dev, drm_buffer_t * buf)
+     if(ret) {
+         LV_LOG_ERROR("drmModeAtomicCommit failed: %s (%d)", strerror(errno), errno);
+         drmModeAtomicFree(drm_dev->req);
++        drm_dev->req = NULL;
+         return ret;
+     }
+ 
++    first = 0;
+     return 0;
+ }
+ 
+-- 
+2.43.0

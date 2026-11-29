@@ -1,0 +1,19 @@
+# personale.conf.esempio - modello di conf/personale.conf, il file con le
+# impostazioni di una singola installazione (resta fuori da git). Si copia
+# e si completa:
+#     cp conf/personale.conf.esempio conf/personale.conf
+# local.conf lo legge con "include": senza, la build si ferma con un
+# messaggio che dice cosa manca.
+
+# Password dell'utente della scheda (HOMETERMINAL_UTENTE, "utente"), come
+# hash SHA-512 con ogni "$" scritto "\$":
+#   openssl passwd -6 'password' | sed 's/\$/\\$/g'
+HOMETERMINAL_UTENTE_PASSWD = ""
+
+# Feed opkg della scheda: l'indirizzo del PC di build sulla LAN, dove
+# build/serve-feed serve i pacchetti sulla porta 8000. Vuoto: niente feed.
+#HOMETERMINAL_FEED_URI = "http://192.168.1.10:8000"
+
+# Rete statica della porta Ethernet (default in network.bb).
+#HOMETERMINAL_LAN_ADDRESS = "192.168.1.50/24"
+#HOMETERMINAL_LAN_GATEWAY = "192.168.1.1"

@@ -1,0 +1,38 @@
+# HomeTerminal: in git vanno solo i layer, la build personalizzata, la
+# wiki, il manuale e i documenti del repository. Tutto il resto della
+# cartella (documenti di lavoro, archivio, foto personali, chiavi) resta
+# locale.
+/*
+!/.gitignore
+!/.gitmodules
+!/README.md
+!/LICENSE
+!/layers/
+!/build/
+!/wiki/
+!/docs/
+!/crypto/
+
+# build: solo la configurazione e gli script, niente risultati
+/build/*
+!/build/init-build-env
+!/build/serve-feed
+!/build/meteo-dati/
+!/build/conf/
+/build/conf/*
+!/build/conf/bblayers.conf
+!/build/conf/local.conf
+!/build/conf/personale.conf.esempio
+!/build/conf/site.conf.esempio
+!/build/conf/conf-summary.txt
+!/build/conf/conf-notes.txt
+
+# crypto: le chiavi e le credenziali WiFi MAI; solo le istruzioni
+/crypto/*
+!/crypto/LEGGIMI.md
+
+# file di Python e degli editor, ovunque
+__pycache__/
+*.pyc
+*~
+*.swp

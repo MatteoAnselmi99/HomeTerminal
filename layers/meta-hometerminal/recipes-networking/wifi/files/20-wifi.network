@@ -1,0 +1,23 @@
+# WiFi della scheda: chiavetta USB MT7601U, indirizzo via DHCP.
+#
+# networkd non associa niente: l'aggancio alla rete lo fa
+# wpa_supplicant@wlan0.service, con la configurazione in
+# /etc/wpa_supplicant/wpa_supplicant-wlan0.conf. Questo file mette
+# l'indirizzo su un link gia' associato.
+#
+# Ethernet e WiFi possono essere attivi insieme: la rotta di default del
+# DHCP ha metrica 600, quella statica di eth0 metrica 0. Con il cavo
+# inserito si esce dall'Ethernet; senza cavo, dal WiFi. I DNS li da' il
+# router via DHCP e finiscono a systemd-resolved con quelli di eth0.
+
+[Match]
+Name=wlan0
+
+[Network]
+DHCP=ipv4
+
+[DHCPv4]
+RouteMetric=600
+
+[Link]
+RequiredForOnline=routable

@@ -1,0 +1,23 @@
+[Unit]
+Description=Schermata di avvio sul display (psplash)
+# Parte all'inizio del boot, senza aspettare niente (DefaultDependencies=no):
+# lo script stesso aspetta /dev/fb0.
+DefaultDependencies=no
+RequiresMountsFor=/run
+ConditionPathExists=/usr/bin/psplash
+# Il login sullo schermo solo a schermata finita. Il resto del boot non
+# aspetta: nessun altro servizio e' ordinato dopo questo.
+Before=getty@tty1.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=@LIBEXECDIR@/splash
+# 5 s di schermata, fino a 60 s di attesa per /dev/fb0, il resto
+# per psplash e il framebuffer
+TimeoutStartSec=90
+
+[Install]
+WantedBy=getty.target

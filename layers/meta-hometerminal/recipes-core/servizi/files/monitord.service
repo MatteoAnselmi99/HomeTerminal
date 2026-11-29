@@ -1,0 +1,30 @@
+# Il monitor di rete: chi c'e' sulla rete di casa (ARP), per
+# l'applicazione Monitor. Lo accende e lo spegne lo script applica
+# (monitor.conf); all'avvio parte se era acceso.
+[Unit]
+Description=HomeTerminal: monitor della rete di casa
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/monitord
+User=monitor
+Group=servizi
+# l'ARP vuole un socket AF_PACKET: solo questa capacita'
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+# l'archivio dei dispositivi (leggibile dalle applicazioni) e la cartella
+# di stato e richieste, del gruppo servizi (tmpfiles)
+StateDirectory=monitor
+StateDirectoryMode=0755
+ReadWritePaths=/run/monitor
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target

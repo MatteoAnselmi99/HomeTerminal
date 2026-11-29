@@ -1,0 +1,21 @@
+#!/bin/sh
+# apri <cosa> - quello che lanciano le icone della scrivania e il
+# pannello (weston.ini): un terminale foot massimizzato, con una shell di
+# login (legge /etc/profile: lingua, alias come "menu" e "wifi", editor)
+# e dentro il programma. Chiuso il programma, si chiude la finestra.
+#
+#   terminale   la shell
+#   file        ranger
+#   editor      nvim
+#   sistema     htop
+#   menu        torna al menu delle modalita' (modalita menu, con sudo:
+#               chiede la password di utente)
+
+case "$1" in
+    file) cmd=ranger ;;
+    editor) cmd=nvim ;;
+    sistema) cmd=htop ;;
+    menu) cmd='modalita menu || { echo; printf "Invio per chiudere "; read -r _; }' ;;
+    *) exec /usr/bin/foot --maximized /bin/bash -l ;;
+esac
+exec /usr/bin/foot --maximized /bin/bash -l -c "$cmd"

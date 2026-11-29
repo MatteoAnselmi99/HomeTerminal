@@ -1,0 +1,12 @@
+# Modalita' "menu": il menu delle modalita' sul display. E' quella con
+# cui parte la scheda. Una modalita' alla volta: avviarne una ferma le
+# altre (Conflicts). Legata al suo servizio (BindsTo): quando il menu
+# finisce, il target si ferma, e "modalita menu" lo fa ripartire.
+[Unit]
+Description=HomeTerminal: modalita' menu
+BindsTo=menu.service
+After=menu.service
+Conflicts=meteo.target giochi.target pc.target
+
+[Install]
+WantedBy=multi-user.target

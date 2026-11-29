@@ -1,0 +1,46 @@
+From 857c3fc5dee7c4c52c43436909799b1281225fe3 Mon Sep 17 00:00:00 2001
+From: meta-hometerminal <meta-hometerminal@localhost>
+Date: Sat, 10 Oct 2026 21:54:03 +0200
+Subject: [PATCH 3/3] ARM: dts: am335x-boneblack-ite-hdmi: IT66122 generates
+ DE, DVI output
+
+Enable on the BeagleBone Black Rev D HDMI bridge the options added by
+the previous patch, with the values of the configurations that fixed
+the purple-line issue in the BeagleBoard forum thread "BBB RevD (and
+Industrial) IT66122 issues".
+
+Upstream-Status: Inappropriate [depends on the out-of-tree driver patch]
+---
+ .../dts/ti/omap/am335x-boneblack-ite-hdmi.dtsi   | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/arch/arm/boot/dts/ti/omap/am335x-boneblack-ite-hdmi.dtsi b/arch/arm/boot/dts/ti/omap/am335x-boneblack-ite-hdmi.dtsi
+index b311e93..bb7329e 100644
+--- a/arch/arm/boot/dts/ti/omap/am335x-boneblack-ite-hdmi.dtsi
++++ b/arch/arm/boot/dts/ti/omap/am335x-boneblack-ite-hdmi.dtsi
+@@ -104,6 +104,22 @@
+ 		interrupts = <25 IRQ_TYPE_EDGE_FALLING>;
+ 		#sound-dai-cells = <0>;
+ 
++		/*
++		 * The bridge rebuilds DE (and the syncs) from the sync
++		 * edges instead of trusting the LCDC DE pin, and talks plain
++		 * DVI: without this the picture has a coloured column on the
++		 * left and a stray line at the bottom. Same settings as the
++		 * patches in the BeagleBoard forum thread "BBB RevD (and
++		 * Industrial) IT66122 issues".
++		 */
++		ite,generate-de;
++		ite,generate-sync;
++		ite,force-dvi;
++		ite,pghrs = <2>;
++		ite,pgvrs = <8>;
++		ite,de-hofs = <0>;
++		ite,de-vofs = <(-1)>;
++
+ 		ports {
+ 			#address-cells = <1>;
+ 			#size-cells = <0>;
+-- 
+2.43.0
+

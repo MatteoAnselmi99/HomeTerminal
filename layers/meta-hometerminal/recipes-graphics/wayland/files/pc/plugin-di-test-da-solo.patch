@@ -1,0 +1,49 @@
+prova-scrivania di meta-hometerminal: il plugin di test (tests/weston-test.c)
+caricato con --modules fuori dalla suite di test di Weston, dove
+weston_compositor_get_test_data() restituisce NULL. Solo per la prova sul PC.
+
+--- a/tests/weston-test.c
++++ b/tests/weston-test.c
+@@ -95,6 +95,10 @@
+ 	struct wet_test_pending_breakpoint *bp, *tmp;
+ 	struct wet_testsuite_data *tsd = weston_compositor_get_test_data(test->compositor);
+ 
++	/* prova di HomeTerminal: il plugin caricato fuori dalla suite di test */
++	if (!tsd)
++		return;
++
+ 	wl_list_for_each_safe(bp, tmp, &tsd->breakpoints.list, link) {
+ 		struct wet_test_active_breakpoint *active_bp;
+ 
+@@ -618,6 +622,8 @@
+ 	struct weston_test *test = wl_resource_get_user_data(resource);
+ 	struct wet_testsuite_data *tsd = weston_compositor_get_test_data(test->compositor);
+ 
++	if (!tsd)	/* prova di HomeTerminal: fuori dalla suite */
++		return;
+ 	assert(tsd->wl_client);
+ 	tsd->wl_client = NULL;
+ }
+@@ -640,8 +646,10 @@
+ 				       destroy_test);
+ 
+ 	/* There can only be one wl_client bound */
+-	assert(!tsd->wl_client);
+-	tsd->wl_client = client;
++	if (tsd) {	/* prova di HomeTerminal: fuori dalla suite */
++		assert(!tsd->wl_client);
++		tsd->wl_client = client;
++	}
+ 	notify_pointer_position(test, resource);
+ }
+ 
+@@ -841,7 +849,8 @@
+ 	if (test->is_seat_initialized)
+ 		test_seat_release(test);
+ 
+-	data->wl_client = NULL;
++	if (data)	/* prova di HomeTerminal: fuori dalla suite */
++		data->wl_client = NULL;
+ 
+ 	weston_layer_fini(&test->layer);
+ 

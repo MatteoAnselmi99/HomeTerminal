@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: meta-hometerminal <meta-hometerminal@localhost>
+Date: Tue, 13 Oct 2026 21:00:00 +0200
+Subject: [PATCH] evdev: discovery: also retry a device on IN_ATTRIB
+
+devtmpfs creates /dev/input/eventN as root:root 0600; udev changes
+group and mode a moment later. Discovery tries to open the node on
+IN_CREATE only, so an unprivileged program (in group "input") gets
+EACCES when it wins the race against udev, and the device is lost for
+good. Watching IN_ATTRIB too retries the open when udev changes the
+permissions; devices already open are recognised as duplicates
+(st_dev/st_ino) and dropped by the existing check.
+
+Upstream-Status: Pending
+---
+ src/drivers/evdev/lv_evdev.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/drivers/evdev/lv_evdev.c b/src/drivers/evdev/lv_evdev.c
+index 1b8319e..70fed33 100644
+--- a/src/drivers/evdev/lv_evdev.c
++++ b/src/drivers/evdev/lv_evdev.c
+@@ -396,7 +396,7 @@ static void _evdev_discovery_indev_try_create(const char * file_name)
+ 
+ static bool _evdev_discovery_inotify_try_init_watcher(int inotify_fd)
+ {
+-    int inotify_wd = inotify_add_watch(inotify_fd, EVDEV_DISCOVERY_PATH, IN_CREATE);
++    int inotify_wd = inotify_add_watch(inotify_fd, EVDEV_DISCOVERY_PATH, IN_CREATE | IN_ATTRIB);
+     if(inotify_wd == -1) {
+         if(errno != ENOENT) {
+             LV_LOG_ERROR("inotify_add_watch failed: %s", strerror(errno));
+-- 
+2.43.0

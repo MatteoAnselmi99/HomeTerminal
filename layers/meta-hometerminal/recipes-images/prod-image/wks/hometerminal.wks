@@ -1,0 +1,41 @@
+# Disposizione della microSD della BeagleBone: boot + rootfs, slot unico.
+#
+#   grezzo 128 KiB   MLO           caricato dalla ROM
+#   grezzo 384 KiB   u-boot.img    caricato da MLO
+#   p1  boot         FAT    boot.scr + custom.itb firmato
+#   p2  rootfs       ext4   sistema
+#
+# Il bootloader non occupa nessuna partizione: la ROM dell'AM335x legge
+# MLO e u-boot.img da SETTORI GREZZI, fuori da qualunque partizione.
+#
+# La prima partizione parte a 4 MiB (--align 4096): sotto ci sono i
+# settori grezzi, e u-boot.img arriva intorno a 2 MiB. Abbassare quel
+# numero significa scriverci sopra il bootloader, e la scheda non
+# riparte piu'.
+#
+# Kernel e dtb stanno DENTRO custom.itb, firmato RSA: bootm verifica la
+# firma prima di avviare.
+#
+# --active sulla FAT: U-Boot cerca lo script di avvio solo nelle
+# partizioni con il flag "bootable" (scan_dev_for_boot_part -> "part
+# list mmc 0 -bootable").
+#
+# Il rootfs e' dimensionato da wic sul contenuto reale. Lo spazio che
+# avanza sulla microSD o sulla eMMC lo prende grow-rootfs al primo
+# avvio (sposta la GPT di riserva in fondo, allarga la partizione 2 e il
+# suo ext4, da montato). Per questo il rootfs deve restare l'ULTIMA
+# partizione: una "part" dopo di lui bloccherebbe l'allargamento.
+#
+# NESSUNA "part" oltre al rootfs dichiara un punto di innesto, ed e'
+# voluto: wic aggiungerebbe una riga a /etc/fstab per ciascuna. La FAT
+# di boot da sistema acceso non serve a nessuno - il kernel arriva dal
+# FIT che carica U-Boot.
+
+bootloader --ptable gpt
+
+part --no-table --source rawcopy --sourceparams="file=MLO"  --ondisk mmcblk0 --align 1 --offset 128
+part --no-table --source rawcopy --sourceparams="file=u-boot.img"  --ondisk mmcblk0 --align 1 --offset 384
+
+part --source bootimg-partition --ondisk mmcblk0 --fstype=vfat  --label boot --active --align 4096 --fixed-size 64M
+
+part / --source rootfs --ondisk mmcblk0 --fstype=ext4  --label rootfs --align 4096

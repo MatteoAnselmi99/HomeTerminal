@@ -1,0 +1,107 @@
+#!/bin/sh
+# hometerminal-flasher - scrive hometerminal-image nella eMMC della BeagleBone.
+#
+# Lo lancia scrivi-emmc.service a fine boot, sulla console del
+# display (tty1): li' si vede tutto, compreso l'avanzamento di bmaptool.
+# Le righe importanti vanno anche sulla seriale (/dev/console).
+#
+#   1. trova la eMMC: il disco MMC (non SD) che non e' quello da cui e'
+#      partita questa microSD;
+#   2. dice cosa sta per scrivere e comincia subito (fino al 2026-10-25
+#      aspettava 10 s, il tempo di togliere l'alimentazione se la microSD
+#      era partita per sbaglio: tolti su richiesta dell'utente);
+#   3. bmaptool copy, con i quattro LED a onda (onda); bmaptool
+#      scrive solo i blocchi usati e li verifica con le somme del .bmap;
+#   4. riuscito: LED tutti accesi, poi la scheda si spegne (al prossimo
+#      avvio con la microSD dentro la riscriverebbe: va tolta prima).
+#      Fallito: i LED lampeggiano insieme e la scheda resta accesa con
+#      l'errore sullo schermo.
+
+DATI=/usr/share/flasher
+IMG=$DATI/image.wic.xz
+BMAP=$DATI/image.wic.bmap
+SPEGNI_DOPO=20          # secondi fra la fine e lo spegnimento
+
+LED=/sys/class/leds/beaglebone:green:usr
+
+seriale() {
+    echo "hometerminal-flasher: $*" > /dev/console 2>/dev/null
+}
+
+di() {
+    echo "$*"
+    seriale "$*"
+}
+
+# leds <trigger> [luminosita']: tutti e quattro uguali
+leds() {
+    for i in 0 1 2 3; do
+        echo "$1" > "$LED$i/trigger" 2>/dev/null
+        [ -n "$2" ] && echo "$2" > "$LED$i/brightness" 2>/dev/null
+    done
+}
+
+errore() {
+    leds timer
+    echo
+    di "ERRORE: $*"
+    di "La eMMC NON e' scritta (o lo e' a meta'): non avviare dalla eMMC."
+    di "Si puo' riprovare riaccendendo con questa microSD."
+    exit 1
+}
+
+# Il carattere grande (12x24: 66 colonne per 20 righe su 800x480) e lo
+# schermo pulito (\033c).
+setfont -C /dev/tty1 ter-v24b 2>/dev/null
+printf '\033c'
+echo "=================================================="
+echo " HomeTerminal - scrittura della eMMC"
+echo "=================================================="
+echo
+
+[ -r "$IMG" ] && [ -r "$BMAP" ] || errore "manca l'immagine in $DATI"
+di "Immagine: $(cat "$DATI/nome" 2>/dev/null || echo hometerminal-image)"
+
+# il disco di partenza (root=/dev/mmcblkNp2 di boot.cmd) e la eMMC
+radice=$(sed -n 's/.*root=\/dev\/\(mmcblk[0-9]*\)p[0-9].*/\1/p' /proc/cmdline)
+EMMC=
+for d in /sys/block/mmcblk[0-9]*; do
+    n=${d##*/}
+    case "$n" in *boot*|*rpmb*) continue ;; esac
+    [ "$n" = "$radice" ] && continue
+    [ "$(cat "$d/device/type" 2>/dev/null)" = MMC ] && EMMC=$n
+done
+[ -n "$EMMC" ] || errore "eMMC non trovata (dischi: $(ls /sys/block | tr '\n' ' '))"
+
+settori=$(cat "/sys/block/$EMMC/size")
+modello=$(cat "/sys/block/$EMMC/device/name" 2>/dev/null)
+dim_emmc=$((settori / 2048))
+dim_img=$(sed -n 's/.*<ImageSize>[[:space:]]*\([0-9]*\).*/\1/p' "$BMAP")
+dim_img=$((${dim_img:-0} / 1048576))
+di "Destinazione: /dev/$EMMC, eMMC $modello, $dim_emmc MiB"
+di "Partenza: /dev/$radice (questa microSD)"
+[ "$dim_img" -gt 0 ] && [ "$dim_img" -lt "$dim_emmc" ] ||
+    errore "l'immagine ($dim_img MiB) non entra nella eMMC ($dim_emmc MiB)"
+echo
+
+seriale "scrivo /dev/$EMMC"
+/usr/bin/onda &
+onda=$!
+inizio=$(date +%s)
+bmaptool copy --bmap "$BMAP" "$IMG" "/dev/$EMMC"
+esito=$?
+kill "$onda" 2>/dev/null
+wait "$onda" 2>/dev/null
+durata=$(($(date +%s) - inizio))
+
+[ "$esito" -eq 0 ] || errore "bmaptool e' uscito con $esito (dopo $durata s)"
+
+sync
+leds none 1
+echo
+di "Fatto in $((durata / 60)) min $((durata % 60)) s: hometerminal-image e' nella eMMC."
+di "Fra $SPEGNI_DOPO s la scheda si spegne."
+di "Poi: togli la microSD e riaccendi. Senza la microSD la BeagleBone"
+di "parte dalla eMMC (al primo avvio allarga il rootfs da sola)."
+sleep "$SPEGNI_DOPO"
+systemctl poweroff

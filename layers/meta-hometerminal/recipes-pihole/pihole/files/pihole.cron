@@ -1,0 +1,10 @@
+# Pi-hole (dal modello advanced/Templates/pihole.cron, senza il controllo
+# degli aggiornamenti: qui Pi-hole si aggiorna con la recipe):
+#   la domenica alle 01:59  le liste dei domini da bloccare (gravity)
+#   ogni notte              il giro dei log (pihole.log)
+# Non fanno niente con Pi-hole spento: gravity non trova FTL, e il log
+# non cresce.
+
+59 1    * * 7   pihole    PATH="$PATH:/usr/sbin:/usr/local/bin/" pihole updateGravity >/var/log/pihole/pihole_updateGravity.log 2>&1 || true
+
+00 00   * * *   root      PATH="$PATH:/usr/sbin:/usr/local/bin/" pihole flush once quiet

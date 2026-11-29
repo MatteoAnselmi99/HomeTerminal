@@ -1,0 +1,14 @@
+# Sessione della modalita' PC grafica (pc-grafica.service): entra
+# da solo, senza password (systemd non passa dalla parte "auth" per i
+# servizi). Come weston-autologin di weston-init. pam_systemd crea la
+# sessione di logind: seat0, tty1, tipo wayland, e /run/user/<uid>.
+auth      required  pam_nologin.so
+auth      required  pam_unix.so     try_first_pass nullok
+
+account   required  pam_nologin.so
+account   required  pam_unix.so
+
+session   required  pam_env.so
+session   required  pam_unix.so
+-session  optional  pam_systemd.so type=wayland class=user desktop=weston
+-session  optional  pam_loginuid.so

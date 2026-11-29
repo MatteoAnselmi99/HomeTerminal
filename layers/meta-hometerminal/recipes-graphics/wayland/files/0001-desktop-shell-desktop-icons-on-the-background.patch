@@ -1,0 +1,368 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: meta-hometerminal <meta-hometerminal@localhost>
+Date: Sun, 25 Oct 2026 13:00:00 +0100
+Subject: [PATCH] desktop-shell: desktop icons on the background
+
+New [desktop-launcher] sections in weston.ini (icon, path, displayname,
+like [launcher]) become icons drawn on the background, in columns from
+the top-left corner, with their name below. Keyboard only: the arrow
+keys (and Home, End) move the selection, Enter (or Ctrl+Enter) launches
+the program the same way panel launchers do, once even if the key is
+held down. The background gets the keyboard when no window has it (patch
+0002, in the shell plugin). Without [desktop-launcher] sections nothing
+changes, except that Alt+F4 on the background no longer quits
+weston-desktop-shell.
+
+The background image is loaded once and kept, since moving the
+selection redraws the background.
+
+The launchers are read after display_create(): their environment is a
+copy of environ, which before the connection still holds the
+WAYLAND_SOCKET of the shell client itself, so every program started
+from an icon would fail to connect.
+
+Upstream-Status: Inappropriate [HomeTerminal specific]
+---
+--- a/clients/desktop-shell.c
++++ b/clients/desktop-shell.c
+@@ -88,6 +88,9 @@
+ 	enum cursor_type grab_cursor;
+ 
+ 	int painted;
++
++	/* icone sullo sfondo, dalle sezioni [desktop-launcher] */
++	struct wl_list icons;
+ };
+ 
+ struct surface {
+@@ -126,6 +129,11 @@
+ 	char *image;
+ 	int type;
+ 	uint32_t color;
++
++	struct desktop *desktop;
++	cairo_surface_t *image_cache;	/* l'immagine, letta una volta */
++	int selected;			/* l'icona scelta con le frecce */
++	uint32_t launch_time;		/* l'ultimo Invio: non ripetere */
+ };
+ 
+ struct output {
+@@ -152,6 +160,31 @@
+ 	char * const *envp;
+ };
+ 
++/*
++ * Icone sulla scrivania (aggiunte per HomeTerminal): le sezioni
++ * [desktop-launcher] di weston.ini, con icon, path e displayname come
++ * [launcher], diventano icone sullo sfondo, in colonne a partire
++ * dall'angolo in alto a sinistra. Solo tastiera: le frecce scelgono,
++ * Invio (anche Ctrl+Invio) lancia il programma come i launcher del
++ * pannello. I tasti arrivano allo sfondo quando non c'e' nessuna
++ * finestra (patch 0002, nella shell di Weston).
++ */
++struct desktop_icon {
++	cairo_surface_t *icon;
++	char *path;
++	char *displayname;
++	struct custom_env env;
++	char * const *argp;
++	char * const *envp;
++	struct wl_list link;
++};
++
++#define ICON_CELL_W	104
++#define ICON_CELL_H	100
++#define ICON_X0		16
++#define ICON_Y0		48	/* sotto il pannello in alto */
++#define ICON_SIZE	64
++
+ struct panel_clock {
+ 	struct widget *widget;
+ 	struct panel *panel;
+@@ -793,12 +826,179 @@
+ 	buffer_release
+ };
+ 
++static int
++desktop_icon_rows(int height)
++{
++	int rows = (height - ICON_Y0) / ICON_CELL_H;
++
++	return rows < 1 ? 1 : rows;
++}
++
++static void
++desktop_icon_cell(int i, int height, int *x, int *y)
++{
++	int rows = desktop_icon_rows(height);
++
++	*x = ICON_X0 + (i / rows) * ICON_CELL_W;
++	*y = ICON_Y0 + (i % rows) * ICON_CELL_H;
++}
++
++static void
++desktop_icons_draw(struct background *background, cairo_t *cr,
++		   struct rectangle *allocation)
++{
++	struct desktop_icon *icon;
++	cairo_text_extents_t te;
++	int i = 0, x, y, w, h;
++	double tx, ty;
++
++	cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
++	cairo_select_font_face(cr, "sans-serif", CAIRO_FONT_SLANT_NORMAL,
++			       CAIRO_FONT_WEIGHT_BOLD);
++	cairo_set_font_size(cr, 13);
++	wl_list_for_each(icon, &background->desktop->icons, link) {
++		desktop_icon_cell(i, allocation->height, &x, &y);
++		x += allocation->x;
++		y += allocation->y;
++		/* la scelta: un riquadro chiaro con il bordo, si vede da lontano */
++		if (i == background->selected) {
++			rounded_rect(cr, x + 6, y + 2, x + ICON_CELL_W - 6,
++				     y + ICON_CELL_H - 2, 10);
++			cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.30);
++			cairo_fill_preserve(cr);
++			cairo_set_line_width(cr, 2);
++			cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.85);
++			cairo_stroke(cr);
++		}
++		w = cairo_image_surface_get_width(icon->icon);
++		h = cairo_image_surface_get_height(icon->icon);
++		cairo_set_source_surface(cr, icon->icon,
++					 x + (ICON_CELL_W - w) / 2,
++					 y + 8 + (ICON_SIZE - h) / 2);
++		cairo_paint(cr);
++
++		/* il nome sotto, centrato, con un'ombra: si legge su ogni fondo */
++		cairo_text_extents(cr, icon->displayname, &te);
++		tx = x + (ICON_CELL_W - te.width) / 2 - te.x_bearing;
++		ty = y + 8 + ICON_SIZE + 18;
++		cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 0.7);
++		cairo_move_to(cr, tx + 1, ty + 1);
++		cairo_show_text(cr, icon->displayname);
++		cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 1.0);
++		cairo_move_to(cr, tx, ty);
++		cairo_show_text(cr, icon->displayname);
++		i++;
++	}
++}
++
++static void
++desktop_icon_activate(struct desktop_icon *icon)
++{
++	pid_t pid;
++
++	pid = fork();
++	if (pid < 0) {
++		fprintf(stderr, "fork failed: %s\n", strerror(errno));
++		return;
++	}
++
++	if (pid)
++		return;
++
++	if (setsid() == -1)
++		exit(EXIT_FAILURE);
++
++	if (execve(icon->argp[0], icon->argp, icon->envp) < 0) {
++		fprintf(stderr, "execl '%s' failed: %s\n", icon->argp[0],
++			strerror(errno));
++		exit(1);
++	}
++}
++
++/*
++ * I tasti sullo sfondo. Le icone sono in colonne: su e giu' passano
++ * all'icona prima e dopo (in fondo alla colonna, alla cima della
++ * successiva), sinistra e destra alla colonna accanto; Inizio e Fine
++ * alla prima e all'ultima. Invio, anche con Ctrl, lancia l'icona
++ * scelta, una volta sola anche tenendo premuto (la ripetizione del tasto
++ * ha lo stesso time della pressione).
++ */
++static void
++background_key_handler(struct window *window, struct input *input,
++		       uint32_t time, uint32_t key, uint32_t sym,
++		       enum wl_keyboard_key_state state, void *data)
++{
++	struct background *background = data;
++	struct desktop_icon *icon;
++	struct rectangle allocation;
++	int n, rows, i, k = 0;
++
++	if (state != WL_KEYBOARD_KEY_STATE_PRESSED)
++		return;
++
++	n = wl_list_length(&background->desktop->icons);
++	widget_get_allocation(background->widget, &allocation);
++	rows = desktop_icon_rows(allocation.height);
++	i = background->selected;
++
++	switch (sym) {
++	case XKB_KEY_Up:
++		if (i > 0)
++			i--;
++		break;
++	case XKB_KEY_Down:
++		if (i < n - 1)
++			i++;
++		break;
++	case XKB_KEY_Left:
++		if (i - rows >= 0)
++			i -= rows;
++		break;
++	case XKB_KEY_Right:
++		if (i / rows < (n - 1) / rows)
++			i = i + rows < n ? i + rows : n - 1;
++		break;
++	case XKB_KEY_Home:
++		i = 0;
++		break;
++	case XKB_KEY_End:
++		i = n - 1;
++		break;
++	case XKB_KEY_Return:
++	case XKB_KEY_KP_Enter:
++		if (time == background->launch_time)
++			return;
++		background->launch_time = time;
++		wl_list_for_each(icon, &background->desktop->icons, link)
++			if (k++ == i) {
++				desktop_icon_activate(icon);
++				break;
++			}
++		return;
++	default:
++		return;
++	}
++
++	if (i != background->selected) {
++		background->selected = i;
++		widget_schedule_redraw(background->widget);
++	}
++}
++
++/* Alt+F4 sullo sfondo: senza questo toytoolkit chiuderebbe
++ * weston-desktop-shell, cioe' sfondo e pannello. */
++static void
++background_close_handler(void *data)
++{
++}
++
+ static void
+ background_draw(struct widget *widget, void *data)
+ {
+ 	struct background *background = data;
+ 
+-	if (!background->image && background->color) {
++	if (!background->image && background->color &&
++	    wl_list_empty(&background->desktop->icons)) {
+ 		struct display *display = window_get_display(background->window);
+ 		struct wp_single_pixel_buffer_manager_v1 *sp_manager;
+ 		struct wl_surface *wl_surface;
+@@ -855,8 +1055,13 @@
+ 
+ 		widget_get_allocation(widget, &allocation);
+ 		image = NULL;
+-		if (background->image)
+-			image = load_cairo_surface(background->image);
++		if (background->image) {
++			if (!background->image_cache)
++				background->image_cache =
++					load_cairo_surface(background->image);
++			image = background->image_cache ?
++				cairo_surface_reference(background->image_cache) : NULL;
++		}
+ 		else if (background->color == 0) {
+ 			char *name = file_name_with_datadir("pattern.png");
+ 
+@@ -916,6 +1121,8 @@
+ 			cairo_mask(cr, pattern);
+ 		}
+ 
++		desktop_icons_draw(background, cr, &allocation);
++
+ 		cairo_destroy(cr);
+ 		cairo_surface_destroy(surface);
+ 	}
+@@ -1240,6 +1447,13 @@
+ 	widget_set_redraw_handler(background->widget, background_draw);
+ 	widget_set_transparent(background->widget, 0);
+ 
++	background->desktop = desktop;
++	background->selected = 0;
++	if (!wl_list_empty(&desktop->icons))
++		window_set_key_handler(background->window,
++				       background_key_handler);
++	window_set_close_handler(background->window, background_close_handler);
++
+ 	s = weston_config_get_section(desktop->config, "shell", NULL, NULL);
+ 	weston_config_section_get_string(s, "background-image",
+ 					 &background->image, NULL);
+@@ -1573,6 +1787,44 @@
+ }
+ 
+ static void
++desktop_add_icons(struct desktop *desktop)
++{
++	struct weston_config_section *s = NULL;
++	struct desktop_icon *icon;
++	char *icon_file, *path, *displayname;
++	const char *name;
++
++	while (weston_config_next_section(desktop->config, &s, &name)) {
++		if (strcmp(name, "desktop-launcher") != 0)
++			continue;
++
++		weston_config_section_get_string(s, "icon", &icon_file, NULL);
++		weston_config_section_get_string(s, "path", &path, NULL);
++		weston_config_section_get_string(s, "displayname", &displayname, NULL);
++		if (displayname == NULL && path != NULL)
++			displayname = xstrdup(basename(path));
++
++		if (icon_file != NULL && path != NULL) {
++			icon = xzalloc(sizeof *icon);
++			icon->icon = load_icon_or_fallback(icon_file);
++			icon->path = xstrdup(path);
++			icon->displayname = xstrdup(displayname);
++			custom_env_init_from_environ(&icon->env);
++			custom_env_add_from_exec_string(&icon->env, icon->path);
++			icon->envp = custom_env_get_envp(&icon->env);
++			icon->argp = custom_env_get_argp(&icon->env);
++			wl_list_insert(desktop->icons.prev, &icon->link);
++		} else {
++			fprintf(stderr, "invalid desktop-launcher section\n");
++		}
++
++		free(icon_file);
++		free(path);
++		free(displayname);
++	}
++}
++
++static void
+ parse_panel_position(struct desktop *desktop, struct weston_config_section *s)
+ {
+ 	char *position;
+@@ -1627,6 +1879,7 @@
+ 
+ 	desktop.unlock_task.run = unlock_dialog_finish;
+ 	wl_list_init(&desktop.outputs);
++	wl_list_init(&desktop.icons);
+ 
+ 	config_file = weston_config_get_name_from_env();
+ 	desktop.config = weston_config_parse(config_file);
+@@ -1643,6 +1896,13 @@
+ 		return -1;
+ 	}
+ 
++	/* Dopo display_create: l'ambiente che le icone passano ai
++	 * programmi si copia qui, e prima del collegamento c'e' ancora
++	 * WAYLAND_SOCKET (libwayland lo toglie collegandosi), che farebbe
++	 * fallire ogni programma lanciato. Prima di global_handler, che
++	 * crea gli sfondi e guarda se ci sono icone. */
++	desktop_add_icons(&desktop);
++
+ 	display_set_user_data(desktop.display, &desktop);
+ 	display_set_global_handler(desktop.display, global_handler);
+ 	display_set_global_handler_remove(desktop.display, global_handler_remove);

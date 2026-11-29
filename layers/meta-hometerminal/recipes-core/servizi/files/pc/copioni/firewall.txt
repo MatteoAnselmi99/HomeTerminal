@@ -1,0 +1,36 @@
+# Firewall: acceso con gateway e DHCP, un dispositivo bloccato, porte,
+# servizi della scheda
+foto spento
+premi acceso
+premi gateway
+premi dhcp
+premi da
+tasto Cancella
+tasto Cancella
+tasto Cancella
+scrivi 150
+foto generale
+premi scheda-1
+premi blocca-3c:22:fb:12:34:56
+premi nuovo-mac
+scrivi 11:22:33:44:55:66
+tasto Invio
+foto dispositivi
+premi scheda-2
+premi torrent
+premi dns
+premi altre
+scrivi 8080 5000-5100
+foto porte
+premi scheda-3
+premi ping
+foto scheda
+tasto CtrlS
+contiene /etc/servizi/firewall.conf acceso = si
+contiene /etc/servizi/firewall.conf gateway = si
+contiene /etc/servizi/firewall.conf dhcp = si
+contiene /etc/servizi/firewall.conf dhcp_da = 150
+contiene /etc/servizi/firewall.conf bloccati = 3c:22:fb:12:34:56 11:22:33:44:55:66
+contiene /etc/servizi/firewall.conf porte = 53 6881-6889 8080 5000-5100
+contiene /etc/servizi/firewall.conf servizi = ssh fileserver pihole
+tasto Esc

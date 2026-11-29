@@ -1,0 +1,166 @@
+#!/bin/bash
+# prova-scrivania - la scrivania della modalita' PC, solo tastiera, sul PC:
+# Weston 15 con le patch 0001 e 0002 di meta-hometerminal, sotto qemu-arm, con
+# il backend headless (800x480, niente display) e il plugin di test di
+# Weston, che crea una tastiera finta; tasti.c le manda i tasti.
+#
+# Prova: all'avvio la tastiera e' dello sfondo (Invio apre la prima
+# icona, anche Ctrl+Invio); frecce, Inizio, Fine sulle colonne di icone;
+# Invio tenuto premuto apre una volta sola; una finestra vera
+# (weston-simple-shm) aperta da un'icona prende la tastiera, Maiusc+Esc
+# la chiude e la tastiera torna allo sfondo; Alt+F4 sullo sfondo non
+# chiude la scrivania; tastiera tolta e rimessa con una finestra aperta:
+# torna alla finestra. Le icone sono script del PC che lasciano un segno.
+#
+#   ./prova-scrivania [cartella di lavoro]
+#
+# Prima: "bitbake weston" (sorgenti con le patch, compilatore, ambiente)
+# e hometerminal-image (il rootfs, per le librerie ARM, le icone e lo sfondo).
+# La recipe costruisce Weston senza headless e senza test: qui se ne
+# costruisce un altro, dagli stessi sorgenti, nella cartella di lavoro
+# (di base build/weston-prova), con plugin-di-test-da-solo.patch.
+# Esce con il numero di controlli non riusciti.
+set -u
+QUI=$(cd "$(dirname "$0")" && pwd)
+Y=$(cd "$QUI/../../../../../../build" && pwd)
+W=$(ls -d "$Y"/tmp/work/*/weston/15.0.0 | head -n 1)
+R=$(ls -d "$Y"/tmp/work/*/hometerminal-image/1.0/rootfs | head -n 1)
+Q=$Y/tmp/sysroots-components/x86_64/qemu-native/usr/bin/qemu-arm
+D=${1:-$Y/weston-prova}
+B=$D/build
+mkdir -p "$D"
+
+# --- il Weston di prova ------------------------------------------------
+# l'ambiente di compilazione della recipe (compilatore ARM, sysroot)
+grep -E "^export " "$W/temp/run.do_configure" > "$D/env.sh"
+rsync -a --delete "$W/sources/weston-15.0.0/" "$D/src/"
+patch -s -d "$D/src" -p1 < "$QUI/plugin-di-test-da-solo.patch" || exit 1
+(
+    . "$D/env.sh"
+    if [ ! -f "$B/build.ninja" ]; then
+        meson setup --buildtype plain --prefix /usr --libdir /usr/lib \
+            --libexecdir /usr/libexec --sysconfdir /etc --datadir /usr/share \
+            --bindir /usr/bin --wrap-mode nodownload \
+            --native-file "$W/meson.native" --cross-file "$W/meson.cross" \
+            "$D/src" "$B" \
+            -Dtests=true -Dbackend-headless=true -Dbackend-default=headless \
+            -Dbackend-drm=false -Dbackend-wayland=false -Dbackend-x11=false \
+            -Dbackend-rdp=false -Dbackend-vnc=false -Dbackend-pipewire=false \
+            -Drenderer-gl=false -Drenderer-vulkan=false -Dxwayland=false \
+            -Dsimple-clients=shm -Ddemo-clients=true -Dshell-desktop=true \
+            -Dshell-ivi=false -Dshell-kiosk=false -Dshell-lua=false \
+            -Ddeprecated-shell-fullscreen=false -Ddeprecated-screenshare=false \
+            -Dremoting=false -Dpipewire=false -Dsystemd=false -Dperfetto=false \
+            -Dcolor-management-lcms=false -Dimage-jpeg=true -Dimage-webp=false \
+            > "$D/meson.log" 2>&1 || { echo "meson setup fallito: $D/meson.log"; exit 1; }
+    fi
+    ninja -C "$B" frontend/weston clients/weston-desktop-shell clients/weston-simple-shm \
+        tests/test-plugin.so desktop-shell/desktop-shell.so \
+        libweston/backend-headless/headless-backend.so \
+        protocol/weston-test-client-protocol.h protocol/weston-test-protocol.c \
+        > "$D/ninja.log" 2>&1 ||
+        { echo "ninja fallito: $D/ninja.log"; exit 1; }
+    $CC $CFLAGS $LDFLAGS -I "$B/protocol" -o "$D/tasti" "$QUI/tasti.c" \
+        "$B/protocol/weston-test-protocol.c" -lwayland-client || exit 1
+) || exit 1
+
+# --- Weston headless ---------------------------------------------------
+# la cartella del socket: corta (sun_path ha 108 byte)
+for base in /tmp "/tmp/claude-$(id -u)"; do
+    T=$(mktemp -d "$base/wpXXXX" 2> /dev/null) && break
+done
+chmod 700 "$T"
+export XDG_RUNTIME_DIR=$T
+SEGNI=$T/segni
+: > "$SEGNI"
+
+# le icone: script del PC (qemu-user passa gli exec all'host); la 2 apre
+# una finestra vera. Anche la scrivania parte da uno script, per qemu.
+for i in 1 3 4 5 6 7 8 9 10 11; do
+    printf '#!/bin/sh\necho icona-%s >> %s\n' $i "$SEGNI" > "$T/icona-$i"
+    chmod +x "$T/icona-$i"
+done
+printf '#!/bin/sh\necho icona-2 >> %s\nexec %s -L %s %s/clients/weston-simple-shm\n' \
+    "$SEGNI" "$Q" "$R" "$B" > "$T/icona-2"
+printf '#!/bin/sh\nexec %s -L %s %s/clients/weston-desktop-shell\n' "$Q" "$R" "$B" > "$T/scrivania"
+chmod +x "$T/icona-2" "$T/scrivania"
+{
+    printf '[core]\nidle-time=0\n\n[shell]\nclient=%s/scrivania\n' "$T"
+    printf 'background-image=/usr/share/meteo/sfondo-oceano.png\nbackground-type=scale-crop\n'
+    printf 'panel-position=top\nlocking=false\nanimation=none\nstartup-animation=none\n'
+    printf 'close-animation=none\nfocus-animation=none\n\n[keyboard]\nkeymap_layout=it\n\n'
+    printf '[input-method]\npath=/bin/true\n\n'
+    printf '[launcher]\nicon=/usr/share/pc-grafica/icone/terminale-24.png\npath=/bin/true\n\n'
+    for i in $(seq 1 11); do
+        printf '[desktop-launcher]\nicon=/usr/share/pc-grafica/icone/terminale-64.png\n'
+        printf 'path=%s/icona-%s\ndisplayname=Icona %s\n\n' "$T" $i $i
+    done
+} > "$T/weston.ini"
+
+export WESTON_MODULE_MAP="headless-backend.so=$B/libweston/backend-headless/headless-backend.so;desktop-shell.so=$B/desktop-shell/desktop-shell.so;test-plugin.so=$B/tests/test-plugin.so"
+"$Q" -L "$R" "$B/frontend/weston" --backend=headless --renderer=pixman --width=800 --height=480 \
+    --shell=desktop --modules=test-plugin.so -c "$T/weston.ini" --socket=prova --log="$T/weston.log" &
+WP=$!
+trap 'kill $WP 2> /dev/null; sleep 1; cp "$T/weston.log" "$D/weston.log" 2> /dev/null; rm -rf "$T"' EXIT
+export WAYLAND_DISPLAY=prova
+for i in $(seq 1 100); do [ -S "$T/prova" ] && break; sleep 0.2; done
+sleep 6         # la scrivania sotto qemu ci mette un po'
+
+tasti() { "$Q" -L "$R" "$D/tasti" "$@"; }
+errori=0
+ATTESO=
+controlla() {   # controlla <cosa> <icone aperte in questo passo...>
+    local cosa=$1 visto
+    shift
+    for i in "$@"; do ATTESO="${ATTESO:+$ATTESO }icona-$i"; done
+    visto=$(tr '\n' ' ' < "$SEGNI" | sed 's/ $//')
+    if [ "$visto" = "$ATTESO" ]; then
+        echo "OK   $cosa"
+    else
+        echo "NO   $cosa: atteso [$ATTESO], visto [$visto]"
+        errori=$((errori + 1))
+        ATTESO=$visto
+    fi
+}
+finestra() { pgrep -f "$B/clients/weston-simple-shm" > /dev/null; }
+CTRL=29 MAIUSC=42 ALT=56 INVIO=28 ESC=1 F4=62 SU=103 GIU=108 DES=106 FINE=107 INIZIO=102
+APRI="premi $INVIO"
+APRI_CTRL="giu $CTRL premi $INVIO su $CTRL"
+
+tasti $APRI attendi 1500
+controlla "all'avvio Invio apre la prima icona" 1
+tasti $APRI_CTRL attendi 1500
+controlla "anche Ctrl+Invio apre" 1
+tasti premi $GIU $APRI attendi 6000
+controlla "giu' e Invio apre la seconda" 2
+finestra && echo "OK   la finestra e' aperta" || { echo "NO   la finestra non c'e'"; errori=$((errori + 1)); }
+# con la finestra aperta le frecce (e Invio) vanno a lei, non alle icone
+tasti premi $GIU premi $GIU $APRI attendi 500
+tasti giu $MAIUSC premi $ESC su $MAIUSC attendi 3000
+finestra && { echo "NO   Maiusc+Esc non chiude la finestra"; errori=$((errori + 1)); } || echo "OK   Maiusc+Esc chiude la finestra"
+tasti premi $GIU $APRI attendi 1500
+controlla "chiusa la finestra le frecce tornano alle icone (la 3)" 3
+# 4 righe per colonna, (480 - 48) / 100: destra dalla 3 alla 7
+tasti premi $DES $APRI attendi 1500
+controlla "destra passa alla colonna accanto (la 7)" 7
+tasti premi $FINE $APRI attendi 1500 premi $INIZIO $APRI attendi 1500
+controlla "Fine e Inizio (la 11, poi la 1)" 11 1
+tasti giu $INVIO attendi 2000 su $INVIO attendi 1000
+controlla "Invio tenuto apre una volta sola" 1
+tasti giu $CTRL giu $INVIO attendi 2000 su $INVIO su $CTRL attendi 1000
+controlla "Ctrl+Invio tenuto apre una volta sola" 1
+tasti giu $ALT premi $F4 su $ALT attendi 2000
+pgrep -f "$B/clients/weston-desktop-shell" > /dev/null && echo "OK   Alt+F4 sullo sfondo: la scrivania resta" ||
+    { echo "NO   Alt+F4 ha chiuso la scrivania"; errori=$((errori + 1)); }
+# su dalla prima resta la prima; poi la finestra, la tastiera tolta e rimessa
+tasti premi $SU $APRI attendi 1500 premi $GIU $APRI attendi 6000
+tasti togli keyboard attendi 500 metti keyboard attendi 1000
+tasti giu $MAIUSC premi $ESC su $MAIUSC attendi 3000
+finestra && { echo "NO   tastiera rimessa: la finestra non ha la tastiera"; errori=$((errori + 1)); } ||
+    echo "OK   tastiera rimessa: torna alla finestra aperta"
+tasti premi $GIU $APRI attendi 1500
+controlla "e chiusa quella, di nuovo allo sfondo" 1 2 3
+
+echo
+[ $errori = 0 ] && echo "tutte le prove OK" || echo "$errori prove NON riuscite (log: $D/weston.log)"
+exit $errori

@@ -1,0 +1,1 @@
+Progetto HomeTerminal - BeagleBone Black (boot FIT firmato, kernel, rootfs, quattro modalita')

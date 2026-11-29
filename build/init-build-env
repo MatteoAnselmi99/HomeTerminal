@@ -1,0 +1,9 @@
+# init-build-env - prepara la shell per bitbake. Da qualunque cartella:
+#     . <progetto>/build/init-build-env
+# Trova da se' la cartella del progetto (percorsi relativi a questo file).
+HOMETERMINAL_BUILD=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)
+cd "$HOMETERMINAL_BUILD/../layers/openembedded-core" || return 1
+set "$HOMETERMINAL_BUILD"
+. ./oe-init-build-env
+set --
+unset HOMETERMINAL_BUILD

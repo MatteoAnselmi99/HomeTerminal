@@ -1,0 +1,6 @@
+# hometerminal-flasher: il display e' della scrittura della eMMC, non del
+# login. Le regole si leggono in ordine e vince la prima: questa precede
+# "enable getty@.service" di 90-systemd.preset. La seriale
+# (serial-getty@) resta, per guardare da li'.
+disable getty@.service
+enable scrivi-emmc.service

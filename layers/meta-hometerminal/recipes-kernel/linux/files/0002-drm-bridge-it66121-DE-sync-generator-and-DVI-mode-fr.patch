@@ -1,0 +1,250 @@
+From 8f5c8ad32bd6a0dc0f43bb5daa710af0bdca4143 Mon Sep 17 00:00:00 2001
+From: meta-hometerminal <meta-hometerminal@localhost>
+Date: Sat, 10 Oct 2026 21:54:03 +0200
+Subject: [PATCH 2/3] drm/bridge: it66121: DE/sync generator and DVI mode from
+ device tree
+
+New optional device tree properties for the IT66121/IT66122:
+
+  ite,generate-de     build DE from the sync edges (pattern generator,
+                      Reg90..RegA6, RegB1) instead of using the DE pin
+  ite,generate-sync   also regenerate HSYNC/VSYNC
+  ite,force-dvi       plain DVI output, no AVI InfoFrame
+  ite,pghrs, ite,pgvrs        regenerated sync start (default 2, 8)
+  ite,de-hofs, ite,de-vofs    DE start offset (default 0, -1)
+
+On the BeagleBone Black Rev D the DE coming from the AM335x LCDC is
+not aligned with the data, which shows up as a coloured column on the
+left and a stray line at the bottom of the picture; generating DE in
+the bridge, as the IT66121 Programming Guide describes for inputs with
+syncs, removes them.
+
+Derived from the patches in the BeagleBoard forum thread "BBB RevD (and
+Industrial) IT66122 issues" (Harshkumar, Konstantin). The vertical DE
+start there was computed from the front porch; the guide counts from
+the leading edge of the sync, so here it is sync width + back porch.
+With the defaults, the registers written for the 800x480 timing tested
+in the thread are the same as with the original patch.
+
+The mode in use and the values written are logged at every mode set
+("DE gen: ..."), to tune the offsets without guessing.
+
+Upstream-Status: Pending [workaround, see the forum thread]
+---
+ drivers/gpu/drm/bridge/ite-it66121.c | 158 +++++++++++++++++++++++++++
+ 1 file changed, 158 insertions(+)
+
+diff --git a/drivers/gpu/drm/bridge/ite-it66121.c b/drivers/gpu/drm/bridge/ite-it66121.c
+index 6139ece..942c6f8 100644
+--- a/drivers/gpu/drm/bridge/ite-it66121.c
++++ b/drivers/gpu/drm/bridge/ite-it66121.c
+@@ -182,6 +182,39 @@
+ 
+ #define IT66121_HDMI_MODE_REG			0xC0
+ #define IT66121_HDMI_MODE_HDMI			BIT(0)
++#define IT66121_HDMI_MODE_DVI			0x00
++
++/*
++ * Pattern sync/DE generator (Reg90..RegA6, RegB1). With GenDE the bridge
++ * builds DE from the leading edge of the incoming syncs instead of using
++ * the DE pin; with GenSync it also regenerates HSYNC/VSYNC.
++ */
++#define IT66121_PG_CTRL_REG			0x90 /* [7:4] HTotal[11:8] */
++#define IT66121_PG_CTRL_GEN_DE			BIT(0)
++#define IT66121_PG_CTRL_HS_POL			BIT(1)
++#define IT66121_PG_CTRL_VS_POL			BIT(2)
++#define IT66121_PG_CTRL_GEN_SYNC		BIT(3)
++#define IT66121_PG_HTOTAL_REG			0x91 /* HTotal[7:0] */
++#define IT66121_PG_HDES_REG			0x92 /* HDES[7:0] */
++#define IT66121_PG_HDEE_REG			0x93 /* HDEE[7:0] */
++#define IT66121_PG_HDE_HI_REG			0x94 /* [7:4] HDEE[11:8], [3:0] HDES[11:8] */
++#define IT66121_PG_HRS_REG			0x95 /* HRS[7:0] */
++#define IT66121_PG_HRE_REG			0x96 /* HRE[7:0] */
++#define IT66121_PG_HRS_HI_REG			0x97 /* [7:4] HRE[11:8], [3:0] HRS[11:8] */
++#define IT66121_PG_VTOTAL_REG			0x98 /* VTotal[7:0] */
++#define IT66121_PG_VTOTAL_HI_REG		0x99 /* [2:0] VTotal[10:8] */
++#define IT66121_PG_VDES_REG			0x9A /* VDES[7:0] */
++#define IT66121_PG_VDEE_REG			0x9B /* VDEE[7:0] */
++#define IT66121_PG_VDE_HI_REG			0x9C /* [6:4] VDEE[10:8], [2:0] VDES[10:8] */
++#define IT66121_PG_VDES2_REG			0x9D /* second field, unused */
++#define IT66121_PG_VDEE2_REG			0x9E
++#define IT66121_PG_VDE2_HI_REG			0x9F
++#define IT66121_PG_VRS_REG			0xA0 /* VRS[7:0] */
++#define IT66121_PG_VRE_REG			0xA1 /* [7:4] VRE[3:0], [2:0] VRS[10:8] */
++#define IT66121_PG_VRS2_REG			0xA2 /* second field, unused */
++#define IT66121_PG_VRE2_REG			0xA3
++#define IT66121_PG_VRS2_HI_REG			0xA6
++#define IT66121_PG_H_BIT12_REG			0xB1 /* [6] HRE[12], [4] HRS[12], [2] HDEE[12], [0] HDES[12] */
+ 
+ #define IT66121_SYS_STATUS_REG			0x0E
+ #define IT66121_SYS_STATUS_ACTIVE_IRQ		BIT(7)
+@@ -305,6 +338,14 @@ struct it66121_ctx {
+ 	u32 bus_width;
+ 	struct mutex lock; /* Protects fields below and device registers */
+ 	struct hdmi_avi_infoframe hdmi_avi_infoframe;
++	/* From the device tree, see it66121_parse_pg_props() */
++	bool generate_de;
++	bool generate_sync;
++	bool force_dvi;
++	int pg_hrs;	/* regenerated HSYNC start, pixels from the sync edge */
++	int pg_vrs;	/* regenerated VSYNC start, lines from the sync edge */
++	int de_hofs;	/* DE start offset from sync + back porch, pixels */
++	int de_vofs;	/* DE start offset from sync + back porch, lines */
+ 	struct {
+ 		struct platform_device *pdev;
+ 		u8 ch_enable;
+@@ -382,6 +423,93 @@ static int it66121_configure_input(struct it66121_ctx *ctx)
+  * RETURNS:
+  * zero if success, a negative error code otherwise.
+  */
++/*
++ * Program the DE (and sync) generator from the mode the LCDC sends.
++ *
++ * IT66121 Programming Guide, "Generate DE and Horizontal sync/Vertical
++ * sync with given sync": the counters start at the leading edge of the
++ * incoming sync, so the active area begins after sync width + back porch,
++ * both horizontally and vertically. The forum patch this is derived from
++ * used the vertical front porch instead; with the defaults below
++ * (hofs 0, vofs -1, HRS 2, VRS 8) this function writes the same register
++ * values as that patch did for the 800x480 timing it was tested on
++ * (vfp 0, vsw 4, vbp 8), and stays correct for other timings.
++ */
++static void it66121_program_de_gen(struct it66121_ctx *ctx,
++				   const struct drm_display_mode *mode)
++{
++	int hsw = mode->hsync_end - mode->hsync_start;
++	int hbp = mode->htotal - mode->hsync_end;
++	int vsw = mode->vsync_end - mode->vsync_start;
++	int vbp = mode->vtotal - mode->vsync_end;
++	int hdes = hsw + hbp + ctx->de_hofs;
++	int hdee = hdes + mode->hdisplay;
++	int hrs = ctx->pg_hrs;
++	int hre = hrs + hsw;
++	int vdes = vsw + vbp + ctx->de_vofs;
++	int vdee = vdes + mode->vdisplay;
++	int vrs = ctx->pg_vrs;
++	int vre = vrs + vsw;
++	/* With GenSync the horizontal total is left free-running (0xFFF) */
++	int htotal = ctx->generate_sync ? 0xfff : mode->htotal;
++	unsigned int status = 0;
++	u8 ctrl;
++
++	/* Both polarity bits set: the value tested with the tilcdc output */
++	ctrl = ((htotal >> 8) & 0xf) << 4 | IT66121_PG_CTRL_GEN_DE |
++	       IT66121_PG_CTRL_HS_POL | IT66121_PG_CTRL_VS_POL;
++	if (ctx->generate_sync)
++		ctrl |= IT66121_PG_CTRL_GEN_SYNC;
++
++	regmap_write(ctx->regmap, IT66121_PG_CTRL_REG, ctrl);
++	regmap_write(ctx->regmap, IT66121_PG_HTOTAL_REG, htotal & 0xff);
++
++	regmap_write(ctx->regmap, IT66121_PG_HDES_REG, hdes & 0xff);
++	regmap_write(ctx->regmap, IT66121_PG_HDEE_REG, hdee & 0xff);
++	regmap_write(ctx->regmap, IT66121_PG_HDE_HI_REG,
++		     ((hdee >> 8) & 0xf) << 4 | ((hdes >> 8) & 0xf));
++	regmap_write(ctx->regmap, IT66121_PG_HRS_REG, hrs & 0xff);
++	regmap_write(ctx->regmap, IT66121_PG_HRE_REG, hre & 0xff);
++	regmap_write(ctx->regmap, IT66121_PG_HRS_HI_REG,
++		     ((hre >> 8) & 0xf) << 4 | ((hrs >> 8) & 0xf));
++	regmap_write(ctx->regmap, IT66121_PG_H_BIT12_REG,
++		     ((hre >> 12) & 1) << 6 | ((hrs >> 12) & 1) << 4 |
++		     ((hdee >> 12) & 1) << 2 | ((hdes >> 12) & 1));
++
++	regmap_write(ctx->regmap, IT66121_PG_VTOTAL_REG, mode->vtotal & 0xff);
++	regmap_write(ctx->regmap, IT66121_PG_VTOTAL_HI_REG, (mode->vtotal >> 8) & 0x7);
++	regmap_write(ctx->regmap, IT66121_PG_VDES_REG, vdes & 0xff);
++	regmap_write(ctx->regmap, IT66121_PG_VDEE_REG, vdee & 0xff);
++	regmap_write(ctx->regmap, IT66121_PG_VDE_HI_REG,
++		     ((vdee >> 8) & 0x7) << 4 | ((vdes >> 8) & 0x7));
++	regmap_write(ctx->regmap, IT66121_PG_VRS_REG, vrs & 0xff);
++	regmap_write(ctx->regmap, IT66121_PG_VRE_REG,
++		     (vre & 0xf) << 4 | ((vrs >> 8) & 0x7));
++
++	/* Progressive: second-field registers to 0xFFF */
++	regmap_write(ctx->regmap, IT66121_PG_VDES2_REG, 0xff);
++	regmap_write(ctx->regmap, IT66121_PG_VDEE2_REG, 0xff);
++	regmap_write(ctx->regmap, IT66121_PG_VDE2_HI_REG, 0x77);
++	regmap_write(ctx->regmap, IT66121_PG_VRS2_REG, 0xff);
++	regmap_write(ctx->regmap, IT66121_PG_VRE2_REG, 0xf7);
++	regmap_write(ctx->regmap, IT66121_PG_VRS2_HI_REG, 0xff);
++
++	regmap_read_poll_timeout(ctx->regmap, IT66121_SYS_STATUS_REG, status,
++				 status & IT66121_SYS_STATUS_VID_STABLE,
++				 1000, 50000);
++
++	dev_info(ctx->dev,
++		 "DE gen: %dx%d clk %d h %d/%d/%d v %d/%d/%d %chsync %cvsync -> HDE %d-%d HRS %d-%d VDE %d-%d VRS %d-%d sync %s, video %s\n",
++		 mode->hdisplay, mode->vdisplay, mode->clock,
++		 mode->hsync_start - mode->hdisplay, hsw, hbp,
++		 mode->vsync_start - mode->vdisplay, vsw, vbp,
++		 mode->flags & DRM_MODE_FLAG_PHSYNC ? '+' : '-',
++		 mode->flags & DRM_MODE_FLAG_PVSYNC ? '+' : '-',
++		 hdes, hdee, hrs, hre, vdes, vdee, vrs, vre,
++		 ctx->generate_sync ? "regenerated" : "passed through",
++		 status & IT66121_SYS_STATUS_VID_STABLE ? "stable" : "NOT stable");
++}
++
+ static int it66121_configure_afe(struct it66121_ctx *ctx,
+ 				 const struct drm_display_mode *mode)
+ {
+@@ -879,6 +1007,15 @@ void it66121_bridge_mode_set(struct drm_bridge *bridge,
+ 
+ 	mutex_lock(&ctx->lock);
+ 
++	if (ctx->force_dvi) {
++		/* Plain DVI: no AVI InfoFrame, no HDMI-only packets */
++		if (regmap_write(ctx->regmap, IT66121_AVI_INFO_PKT_REG, 0))
++			goto unlock;
++		if (regmap_write(ctx->regmap, IT66121_HDMI_MODE_REG, IT66121_HDMI_MODE_DVI))
++			goto unlock;
++		goto configure;
++	}
++
+ 	ret = drm_hdmi_avi_infoframe_from_display_mode(&ctx->hdmi_avi_infoframe, &ctx->connector,
+ 						       adjusted_mode);
+ 	if (ret) {
+@@ -911,6 +1048,7 @@ void it66121_bridge_mode_set(struct drm_bridge *bridge,
+ 	if (regmap_write(ctx->regmap, IT66121_HDMI_MODE_REG, IT66121_HDMI_MODE_HDMI))
+ 		goto unlock;
+ 
++configure:
+ 	if (ctx->info->id == ID_IT66121 &&
+ 	    regmap_write_bits(ctx->regmap, IT66121_CLK_BANK_REG,
+ 			      IT66121_CLK_BANK_PWROFF_TXCLK,
+@@ -924,6 +1062,9 @@ void it66121_bridge_mode_set(struct drm_bridge *bridge,
+ 	if (it66121_configure_afe(ctx, adjusted_mode))
+ 		goto unlock;
+ 
++	if (ctx->generate_de)
++		it66121_program_de_gen(ctx, adjusted_mode);
++
+ 	if (ctx->info->id == ID_IT66121 &&
+ 	    regmap_write_bits(ctx->regmap, IT66121_CLK_BANK_REG,
+ 			      IT66121_CLK_BANK_PWROFF_TXCLK, 0)) {
+@@ -1618,6 +1759,23 @@ static int it66121_probe(struct i2c_client *client)
+ 	ctx->client = client;
+ 	ctx->info = i2c_get_match_data(client);
+ 
++	ctx->generate_de = of_property_read_bool(dev->of_node, "ite,generate-de");
++	ctx->generate_sync = of_property_read_bool(dev->of_node, "ite,generate-sync");
++	ctx->force_dvi = of_property_read_bool(dev->of_node, "ite,force-dvi");
++	ctx->pg_hrs = 2;
++	ctx->pg_vrs = 8;
++	ctx->de_hofs = 0;
++	ctx->de_vofs = -1;
++	of_property_read_s32(dev->of_node, "ite,pghrs", &ctx->pg_hrs);
++	of_property_read_s32(dev->of_node, "ite,pgvrs", &ctx->pg_vrs);
++	of_property_read_s32(dev->of_node, "ite,de-hofs", &ctx->de_hofs);
++	of_property_read_s32(dev->of_node, "ite,de-vofs", &ctx->de_vofs);
++	dev_info(dev, "DE gen %s, sync %s, %s mode (HRS %d VRS %d hofs %d vofs %d)\n",
++		 ctx->generate_de ? "on" : "off",
++		 ctx->generate_sync ? "regenerated" : "passed through",
++		 ctx->force_dvi ? "DVI" : "HDMI",
++		 ctx->pg_hrs, ctx->pg_vrs, ctx->de_hofs, ctx->de_vofs);
++
+ 	of_property_read_u32(ep, "bus-width", &ctx->bus_width);
+ 	of_node_put(ep);
+ 
+-- 
+2.43.0
+
